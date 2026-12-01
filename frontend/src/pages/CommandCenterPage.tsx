@@ -58,6 +58,16 @@ export function CommandCenterPage() {
   const canViewFleet =
     user?.role === "fleet_manager" || user?.role === "admin" || user?.role === "super_admin";
 
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (user?.role === "fleet_manager") {
+      return ["dashboard", "live_map", "vehicles"].includes(item.id);
+    }
+    if (user?.role === "super_admin" || user?.role === "admin") {
+      return ["dashboard", "live_map", "analytics"].includes(item.id);
+    }
+    return true;
+  });
+
   const { connected, vehicles, stats, hazards, trafficLights, lastPayloadBytes, sendCommand } =
     useTrafficSimulation(true);
 
@@ -147,7 +157,7 @@ export function CommandCenterPage() {
         <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
           Smart-City Command
         </p>
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active = section === item.id;
           return (

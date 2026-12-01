@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Check, Shield, Users } from "lucide-react";
+import { BarChart3, Check, Leaf, Scale, Shield, Truck, Users } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api/client";
 import type { User, UserRole, ZoneItem } from "../api/types";
@@ -15,6 +15,17 @@ interface FleetRow {
 interface AnalyticsData {
   requests_by_status: { status: string; cnt: number }[];
   collected_kg_by_category: { category: string; total_kg: string }[];
+  carbon_impact?: {
+    total_collected_kg: number;
+    estimated_co2_saved_kg: number;
+    avg_fleet_utilisation_pct: number;
+  };
+  truck_utilisation?: {
+    registration_no: string;
+    capacity_kg: number;
+    load_kg: number;
+    utilisation_pct: number;
+  }[];
 }
 
 export function AdminPage() {
@@ -79,23 +90,81 @@ export function AdminPage() {
         </span>
       </div>
 
-      {/* Analytics */}
-      <section className="rounded-xl bg-white border border-slate-200 p-5">
-        <h2 className="text-base font-semibold flex items-center gap-2 mb-4">
-          <BarChart3 className="h-4 w-4 text-emerald-600" />
-          Collected Waste by Category (kg)
-        </h2>
-        <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData}>
-              <XAxis dataKey="category" fontSize={12} />
-              <YAxis fontSize={12} />
-              <Tooltip />
-              <Bar dataKey="kg" fill="#059669" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+      {/* Carbon & Capacity KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 flex items-center gap-3">
+          <div className="h-10 w-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+            <Scale className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Total Waste Collected</p>
+            <p className="text-xl font-bold text-slate-900">
+              {analytics?.carbon_impact?.total_collected_kg ?? 0} kg
+            </p>
+          </div>
         </div>
-      </section>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 flex items-center gap-3">
+          <div className="h-10 w-10 rounded-lg bg-green-100 text-green-700 flex items-center justify-center">
+            <Leaf className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Estimated CO₂ Saved</p>
+            <p className="text-xl font-bold text-green-700">
+              {analytics?.carbon_impact?.estimated_co2_saved_kg ?? 0} kg
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 flex items-center gap-3">
+          <div className="h-10 w-10 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center">
+            <Truck className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Avg Truck Capacity Utilisation</p>
+            <p className="text-xl font-bold text-slate-900">
+              {analytics?.carbon_impact?.avg_fleet_utilisation_pct ?? 0}%
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Analytics Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="rounded-xl bg-white border border-slate-200 p-5">
+          <h2 className="text-base font-semibold flex items-center gap-2 mb-4">
+            <BarChart3 className="h-4 w-4 text-emerald-600" />
+            Collected Waste by Category (kg)
+          </h2>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+                <XAxis dataKey="category" fontSize={12} />
+                <YAxis fontSize={12} />
+                <Tooltip />
+                <Bar dataKey="kg" fill="#059669" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="rounded-xl bg-white border border-slate-200 p-5">
+          <h2 className="text-base font-semibold flex items-center gap-2 mb-4">
+            <Truck className="h-4 w-4 text-sky-600" />
+            Truck Capacity Utilisation (%)
+          </h2>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={analytics?.truck_utilisation ?? []}>
+                <XAxis dataKey="registration_no" fontSize={11} />
+                <YAxis domain={[0, 100]} fontSize={12} />
+                <Tooltip />
+                <Bar dataKey="utilisation_pct" fill="#0284c7" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Fleets */}

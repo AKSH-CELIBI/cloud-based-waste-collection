@@ -24,7 +24,7 @@ def test_solver_capacity_and_shift() -> None:
         StopInput("r2", 19.0265, 72.8390, Decimal("350.00"), 60, 240),
     ]
     vehicles = [VehicleInput("v1", Decimal("500.00")), VehicleInput("v2", Decimal("500.00"))]
-    res = solve_cvrptw(19.0178, 72.8478, stops, vehicles)
+    res = solve_cvrptw(19.0178, 72.8478, stops, vehicles, traffic_mode="peak", avoid_traffic=True)
     assert res.solver_status in ("ROUTING_SUCCESS", "ROUTING_PARTIAL_SUCCESS_LOCAL_OPTIMUM")
     assert len(res.unassigned_request_ids) == 0
     for route in res.routes:

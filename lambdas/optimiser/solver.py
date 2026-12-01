@@ -7,6 +7,8 @@ from decimal import Decimal
 
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
+from optimiser.traffic import get_traffic_corridors, segment_traffic_multiplier
+
 SHIFT_DURATION_MIN = 360  # 06:00 to 12:00 IST = 6 hours = 360 minutes
 AVG_MUMBAI_SPEED_KMH = 22.0
 SERVICE_TIME_MIN = 5
@@ -76,6 +78,8 @@ def solve_cvrptw(
     stops: list[StopInput],
     vehicles: list[VehicleInput],
     time_limit_sec: int = 10,
+    traffic_mode: str = "normal",
+    avoid_traffic: bool = False,
 ) -> SolveResult:
     if not stops or not vehicles:
         return SolveResult(
@@ -87,6 +91,7 @@ def solve_cvrptw(
     coords = [(depot_lat, depot_lng)] + [(s.lat, s.lng) for s in stops]
     n_nodes = len(coords)
     n_vehicles = len(vehicles)
+    corridors = get_traffic_corridors(traffic_mode)
 
     dist_matrix = [
         [
@@ -95,13 +100,24 @@ def solve_cvrptw(
         ]
         for i in range(n_nodes)
     ]
-    # Travel time in minutes
+    # Travel time in minutes (adjusted by synthetic Mumbai traffic multiplier)
     m_per_min = (AVG_MUMBAI_SPEED_KMH * 1000.0) / 60.0
     time_matrix = [
         [
             0
             if i == j
-            else max(1, int(math.ceil(dist_matrix[i][j] / m_per_min))) + SERVICE_TIME_MIN
+            else max(
+                1,
+                int(
+                    math.ceil(
+                        (dist_matrix[i][j] / m_per_min)
+                        * segment_traffic_multiplier(
+                            coords[i][0], coords[i][1], coords[j][0], coords[j][1], corridors
+                        )
+                    )
+                ),
+            )
+            + SERVICE_TIME_MIN
             for j in range(n_nodes)
         ]
         for i in range(n_nodes)
@@ -118,7 +134,14 @@ def solve_cvrptw(
         return dist_matrix[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
 
     dist_cb_idx = routing.RegisterTransitCallback(distance_cb)
-    routing.SetArcCostEvaluatorOfAllVehicles(dist_cb_idx)
+
+    def time_cb(from_index: int, to_index: int) -> int:
+        return time_matrix[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
+
+    time_cb_idx = routing.RegisterTransitCallback(time_cb)
+
+    # Alternate mode optimises travel time (avoiding heavy traffic); standard optimises distance
+    routing.SetArcCostEvaluatorOfAllVehicles(time_cb_idx if avoid_traffic else dist_cb_idx)
 
     def demand_cb(from_index: int) -> int:
         return demands[manager.IndexToNode(from_index)]
@@ -126,10 +149,6 @@ def solve_cvrptw(
     demand_cb_idx = routing.RegisterUnaryTransitCallback(demand_cb)
     routing.AddDimensionWithVehicleCapacity(demand_cb_idx, 0, capacities, True, "Capacity")
 
-    def time_cb(from_index: int, to_index: int) -> int:
-        return time_matrix[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
-
-    time_cb_idx = routing.RegisterTransitCallback(time_cb)
     routing.AddDimension(time_cb_idx, 30, SHIFT_DURATION_MIN, False, "Time")
     time_dim = routing.GetDimensionOrDie("Time")
 
@@ -178,8 +197,9 @@ def solve_cvrptw(
 
         while not routing.IsEnd(idx):
             next_idx = solution.Value(routing.NextVar(idx))
-            v_dist += routing.GetArcCostForVehicle(idx, next_idx, v_idx)
+            from_node = manager.IndexToNode(idx)
             node = manager.IndexToNode(next_idx)
+            v_dist += dist_matrix[from_node][node]
             if node != 0:
                 stop_in = stops[node - 1]
                 eta_min = solution.Min(time_dim.CumulVar(next_idx))

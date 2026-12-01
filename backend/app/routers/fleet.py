@@ -24,6 +24,7 @@ if str(LAMBDAS_DIR) not in sys.path:
     sys.path.insert(0, str(LAMBDAS_DIR))
 
 from optimiser.solver import StopInput, VehicleInput, solve_cvrptw  # noqa: E402
+from optimiser.traffic import get_traffic_corridors  # noqa: E402
 
 router = APIRouter(tags=["fleet & routes"])
 
@@ -46,6 +47,8 @@ class VehicleOut(BaseModel):
 class OptimiseRequest(BaseModel):
     service_date: date
     vehicle_ids: list[uuid.UUID] | None = None
+    traffic_mode: str = "peak"
+    avoid_traffic: bool = True
 
 
 class RouteStopOut(BaseModel):
@@ -81,6 +84,30 @@ class OptimiseResponse(BaseModel):
 
 class AssignDriverBody(BaseModel):
     driver_id: uuid.UUID
+
+
+@router.get("/fleet/traffic")
+async def get_mumbai_traffic(
+    mode: str = Query(default="peak", pattern="^(peak|normal)$"),
+    _user: User = Depends(
+        require_roles(
+            UserRole.FLEET_MANAGER, UserRole.DRIVER, UserRole.ADMIN, UserRole.SUPER_ADMIN
+        )
+    ),
+) -> list[dict[str, object]]:
+    corridors = get_traffic_corridors(mode)
+    return [
+        {
+            "id": c.id,
+            "name": c.name,
+            "level": c.level,
+            "multiplier": c.multiplier,
+            "points": [{"lat": p[0], "lng": p[1]} for p in c.points],
+            "center": {"lat": c.center[0], "lng": c.center[1]},
+            "radius_m": c.radius_m,
+        }
+        for c in corridors
+    ]
 
 
 @router.get("/fleet/requests")
@@ -202,7 +229,14 @@ async def run_optimise(
     ]
     vehs_in = [VehicleInput(vehicle_id=str(v.id), capacity_kg=v.capacity_kg) for v in vehicles]
 
-    solve = solve_cvrptw(settings.depot_lat, settings.depot_lng, stops_in, vehs_in)
+    solve = solve_cvrptw(
+        settings.depot_lat,
+        settings.depot_lng,
+        stops_in,
+        vehs_in,
+        traffic_mode=body.traffic_mode,
+        avoid_traffic=body.avoid_traffic,
+    )
     job_id = uuid.uuid4()
     created_routes: list[Route] = []
 
@@ -243,19 +277,48 @@ async def run_optimise(
     )
 
 
-@router.get("/fleet/routes", response_model=list[RouteOut])
+@router.get("/fleet/routes")
 async def list_fleet_routes(
     service_date: date = Query(...),
     user: User = Depends(require_roles(UserRole.FLEET_MANAGER)),
     db: AsyncSession = Depends(get_db),
-) -> list[RouteOut]:
+) -> list[dict[str, object]]:
     res = await db.execute(
         select(Route)
         .join(Vehicle, Vehicle.id == Route.vehicle_id)
         .where(Vehicle.fleet_id == user.fleet_id, Route.service_date == service_date)
         .order_by(Route.created_at.desc())
     )
-    return [RouteOut.model_validate(r) for r in res.scalars().all()]
+    routes = res.scalars().all()
+    out: list[dict[str, object]] = []
+    for r in routes:
+        stops_res = await db.execute(
+            text("""
+            SELECT rs.seq, rs.eta, s.name AS site_name,
+                   ST_Y(s.location::geometry) AS lat, ST_X(s.location::geometry) AS lng
+            FROM route_stops rs
+            JOIN pickup_requests pr ON pr.id = rs.request_id
+            JOIN pickup_sites s ON s.id = pr.site_id
+            WHERE rs.route_id = :route_id
+            ORDER BY rs.seq
+            """),
+            {"route_id": r.id},
+        )
+        out.append(
+            {
+                "id": str(r.id),
+                "vehicle_id": str(r.vehicle_id),
+                "driver_id": str(r.driver_id) if r.driver_id else None,
+                "service_date": r.service_date.isoformat(),
+                "status": r.status.value,
+                "optimise_job_id": str(r.optimise_job_id),
+                "solver_status": r.solver_status,
+                "total_distance_m": r.total_distance_m,
+                "total_load_kg": str(r.total_load_kg),
+                "stops": [dict(s) for s in stops_res.mappings().all()],
+            }
+        )
+    return out
 
 
 @router.patch("/routes/{route_id}/driver", response_model=RouteOut)

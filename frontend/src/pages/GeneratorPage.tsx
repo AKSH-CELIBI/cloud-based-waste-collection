@@ -1,14 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Plus, Star, Trash2, Truck } from "lucide-react";
+import { Building2, MessageCircle, Plus, Star, Trash2, Truck } from "lucide-react";
 import { apiFetch } from "../api/client";
-import type { PickupRequest, Site, SiteType, WasteCategory } from "../api/types";
+import type { PickupRequest, Site, SiteType, User, WasteCategory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { GoogleMapWrapper } from "../components/map/GoogleMapWrapper";
 
 export function GeneratorPage() {
-  const { token } = useAuth();
+  const { user, token, updateUser } = useAuth();
   const qc = useQueryClient();
+
+  const [whatsappNum, setWhatsappNum] = useState(
+    () => user?.whatsapp_number || user?.phone || "+91"
+  );
+  const [waFeedback, setWaFeedback] = useState<string | null>(null);
 
   const [siteType, setSiteType] = useState<SiteType>("society_flat");
   const [name, setName] = useState("");
@@ -116,6 +121,34 @@ export function GeneratorPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["my-requests"] }),
   });
 
+  const saveWhatsapp = useMutation({
+    mutationFn: () =>
+      apiFetch<User>(
+        "/api/v1/me",
+        { method: "PATCH", body: JSON.stringify({ whatsapp_number: whatsappNum }) },
+        token
+      ),
+    onSuccess: (updated) => {
+      updateUser(updated);
+      setWaFeedback(`WhatsApp alerts enabled for ${updated.whatsapp_number}.`);
+    },
+    onError: (err) => setWaFeedback(err instanceof Error ? err.message : "Failed to save number"),
+  });
+
+  const testWhatsapp = useMutation({
+    mutationFn: () =>
+      apiFetch<{ whatsapp_number: string; delivery_status: string }>(
+        "/api/v1/notifications/test-whatsapp",
+        { method: "POST" },
+        token
+      ),
+    onSuccess: (res) => {
+      setWaFeedback(`WhatsApp alert (${res.delivery_status}) sent to ${res.whatsapp_number}.`);
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
+    onError: (err) => setWaFeedback(err instanceof Error ? err.message : "Failed to send alert"),
+  });
+
   function onAddSite(e: FormEvent) {
     e.preventDefault();
     createSite.mutate();
@@ -128,6 +161,55 @@ export function GeneratorPage() {
 
   return (
     <div className="space-y-6">
+      {/* WhatsApp Notification Settings Bar */}
+      <section className="rounded-xl bg-white border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="h-9 w-9 rounded-lg bg-green-100 text-green-700 flex items-center justify-center">
+            <MessageCircle className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              WhatsApp Request Notifications
+            </h2>
+            <p className="text-xs text-slate-500">
+              All pickup updates (queued, truck assigned, arrived, collected) are sent to your
+              WhatsApp number.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="tel"
+            value={whatsappNum}
+            onChange={(e) => setWhatsappNum(e.target.value)}
+            placeholder="+919820000000"
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs w-40"
+          />
+          <button
+            type="button"
+            onClick={() => saveWhatsapp.mutate()}
+            disabled={saveWhatsapp.isPending}
+            className="rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 text-xs font-medium"
+          >
+            Save Number
+          </button>
+          <button
+            type="button"
+            onClick={() => testWhatsapp.mutate()}
+            disabled={testWhatsapp.isPending}
+            className="rounded-lg bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 text-xs font-medium"
+          >
+            Send Test WhatsApp
+          </button>
+        </div>
+        {waFeedback && (
+          <p className="w-full text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+            {waFeedback}
+          </p>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Flat / Site Registration with Google Map Pin */}
         <section className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">

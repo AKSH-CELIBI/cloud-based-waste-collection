@@ -11,6 +11,7 @@ from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.enums import NotificationChannel
 from app.models.tables import Notification, User
+from app.services.notifications import notify_user
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -77,3 +78,37 @@ async def mark_all_read(
     )
     await db.commit()
     return {"status": "ok"}
+
+
+@router.post("/test-whatsapp")
+async def send_test_whatsapp(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str | None]:
+    target_number = user.whatsapp_number or user.phone
+    if not target_number:
+        raise AppError(
+            "BAD_REQUEST",
+            "Please save a WhatsApp number in your profile first",
+            status_code=400,
+        )
+
+    created = await notify_user(
+        db=db,
+        user_id=user.id,
+        title="Mumbai Waste WhatsApp Alert Active",
+        body=(
+            f"Hi {user.full_name}, pickup updates for your Mumbai requests "
+            "will be sent to this WhatsApp number."
+        ),
+        whatsapp_number=target_number,
+    )
+    await db.commit()
+    wa_notif = next((n for n in created if n.channel == NotificationChannel.WHATSAPP), None)
+    digits = "".join(ch for ch in target_number if ch.isdigit())
+    return {
+        "whatsapp_number": target_number,
+        "delivery_status": wa_notif.delivery_status if wa_notif else "not_sent",
+        "external_ref": wa_notif.external_ref if wa_notif else None,
+        "wa_preview_url": f"https://wa.me/{digits}" if digits else None,
+    }

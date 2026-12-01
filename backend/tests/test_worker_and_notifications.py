@@ -59,3 +59,12 @@ async def test_worker_and_in_app_before_whatsapp(
     )
     assert read_resp.status_code == 200
     assert read_resp.json()["is_read"] is True
+
+    # Test WhatsApp notification endpoint
+    wa_resp = await client.post(
+        "/api/v1/notifications/test-whatsapp",
+        headers={"Authorization": f"Bearer {flat_tok}"},
+    )
+    assert wa_resp.status_code == 200
+    assert wa_resp.json()["delivery_status"] in ("mock_sent", "sent")
+    assert wa_resp.json()["whatsapp_number"]

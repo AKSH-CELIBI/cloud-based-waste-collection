@@ -16,6 +16,7 @@ interface AuthContextValue {
   token: string | null;
   loginWithEmail: (email: string) => Promise<User>;
   registerAccount: (input: RegisterInput) => Promise<User>;
+  updateUser: (user: User) => void;
   logout: () => void;
 }
 
@@ -56,13 +57,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   }
 
+  function updateUser(nextUser: User) {
+    const next = { user: nextUser, token: authState.token };
+    setAuthState(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  }
+
   function logout() {
     setAuthState({ user: null, token: null });
     localStorage.removeItem(STORAGE_KEY);
   }
 
   return (
-    <AuthContext.Provider value={{ ...authState, loginWithEmail, registerAccount, logout }}>
+    <AuthContext.Provider value={{ ...authState, loginWithEmail, registerAccount, updateUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

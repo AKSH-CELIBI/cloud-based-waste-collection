@@ -1,3 +1,5 @@
+import uuid
+
 from httpx import AsyncClient
 
 
@@ -55,10 +57,11 @@ async def test_register_account_and_prevent_admin_escalation(client: AsyncClient
     assert r_esc.status_code == 403
 
     # Self-register as generator succeeds and returns Bearer JWT
+    unique_email = f"new.{uuid.uuid4().hex[:6]}@greenwoods.in"
     r_ok = await client.post(
         "/api/v1/auth/register",
         json={
-            "email": "new.flat501@greenwoods.in",
+            "email": unique_email,
             "full_name": "Priya Nair (Flat C-501)",
             "phone": "+919820099999",
             "role": "generator",
@@ -73,7 +76,7 @@ async def test_register_account_and_prevent_admin_escalation(client: AsyncClient
     r_dup = await client.post(
         "/api/v1/auth/register",
         json={
-            "email": "new.flat501@greenwoods.in",
+            "email": unique_email,
             "full_name": "Priya Nair",
             "role": "generator",
         },

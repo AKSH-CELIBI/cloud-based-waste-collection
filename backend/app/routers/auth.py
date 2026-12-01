@@ -1,0 +1,132 @@
+import uuid
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.exceptions import AppError
+from app.core.security import create_local_jwt, get_current_user, require_roles, sync_cognito_group
+from app.db.session import get_db
+from app.models.enums import UserRole
+from app.models.tables import AuditLog, User
+from app.schemas.auth import (
+    AuditLogOut,
+    DevTokenRequest,
+    DevTokenResponse,
+    RoleGrantRequest,
+    UserOut,
+    UserUpdate,
+)
+from app.services.audit import record_audit
+
+router = APIRouter(tags=["auth & admin"])
+
+
+@router.post("/auth/dev-token", response_model=DevTokenResponse)
+async def issue_dev_token(
+    body: DevTokenRequest,
+    db: AsyncSession = Depends(get_db),
+) -> DevTokenResponse:
+    settings = get_settings()
+    if settings.auth_mode != "local_dev":
+        raise AppError(
+            "FORBIDDEN", "Dev token endpoint disabled outside local_dev", status_code=403
+        )
+
+    res = await db.execute(select(User).where(User.email.ilike(body.email)))
+    user = res.scalar_one_or_none()
+    if user is None:
+        raise AppError("NOT_FOUND", "User not found", status_code=404)
+
+    token = create_local_jwt(sub=user.cognito_sub, role=user.role.value, email=user.email)
+    return DevTokenResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.get("/me", response_model=UserOut)
+async def get_me(user: User = Depends(get_current_user)) -> UserOut:
+    return UserOut.model_validate(user)
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(
+    body: UserUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    if body.full_name is not None:
+        user.full_name = body.full_name
+    if body.phone is not None:
+        user.phone = body.phone
+    if body.whatsapp_number is not None:
+        user.whatsapp_number = body.whatsapp_number
+    await db.commit()
+    await db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.get("/admin/users", response_model=list[UserOut])
+async def list_users(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    _admin: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> list[UserOut]:
+    res = await db.execute(
+        select(User).order_by(User.created_at.desc()).offset((page - 1) * size).limit(size)
+    )
+    return [UserOut.model_validate(u) for u in res.scalars().all()]
+
+
+@router.post("/admin/users/{user_id}/role", response_model=UserOut)
+async def grant_role(
+    user_id: uuid.UUID,
+    body: RoleGrantRequest,
+    actor: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    if body.role in (UserRole.SUPER_ADMIN, UserRole.ADMIN) and actor.role != UserRole.SUPER_ADMIN:
+        raise AppError(
+            "FORBIDDEN",
+            "Only super_admin can grant admin or super_admin roles",
+            status_code=403,
+        )
+
+    if body.role in (UserRole.FLEET_MANAGER, UserRole.DRIVER) and body.fleet_id is None:
+        raise AppError("BAD_REQUEST", "fleet_id is required for fleet_manager or driver", 400)
+    if body.role not in (UserRole.FLEET_MANAGER, UserRole.DRIVER) and body.fleet_id is not None:
+        raise AppError("BAD_REQUEST", "fleet_id must be null for non-fleet roles", 400)
+
+    res = await db.execute(select(User).where(User.id == user_id))
+    target = res.scalar_one_or_none()
+    if target is None:
+        raise AppError("NOT_FOUND", "Target user not found", status_code=404)
+
+    old_role = target.role.value
+    target.role = body.role
+    target.fleet_id = body.fleet_id
+
+    await record_audit(
+        db=db,
+        actor_id=actor.id,
+        action="role.grant",
+        target_id=target.id,
+        details={"from_role": old_role, "to_role": body.role.value, "fleet_id": str(body.fleet_id)},
+    )
+    await db.commit()
+    await db.refresh(target)
+    sync_cognito_group(target.cognito_sub, body.role)
+    return UserOut.model_validate(target)
+
+
+@router.get("/admin/audit", response_model=list[AuditLogOut])
+async def list_audit_logs(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=50, ge=1, le=100),
+    _admin: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> list[AuditLogOut]:
+    res = await db.execute(
+        select(AuditLog).order_by(desc(AuditLog.created_at)).offset((page - 1) * size).limit(size)
+    )
+    return [AuditLogOut.model_validate(a) for a in res.scalars().all()]

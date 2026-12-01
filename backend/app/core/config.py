@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_whatsapp_from: str = "whatsapp:+14155238886"
+    twilio_content_sid: str = ""
 
     @property
     def async_database_url(self) -> str:

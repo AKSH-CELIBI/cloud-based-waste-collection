@@ -1,6 +1,9 @@
+import os
 import sys
 from collections.abc import AsyncGenerator
 from pathlib import Path
+
+os.environ["WHATSAPP_PROVIDER"] = "mock"
 
 import pytest
 from app.core.config import get_settings

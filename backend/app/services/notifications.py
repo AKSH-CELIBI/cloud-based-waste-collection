@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -50,16 +51,27 @@ async def _send_whatsapp_message(to_number: str, text_body: str) -> tuple[str, s
         elif not cleaned.startswith("+"):
             cleaned = f"+{cleaned}"
         wa_to = f"whatsapp:{cleaned}"
+        data_payload: dict[str, str] = {"From": settings.twilio_whatsapp_from, "To": wa_to}
+        if settings.twilio_content_sid:
+            data_payload["ContentSid"] = settings.twilio_content_sid
+            data_payload["ContentVariables"] = json.dumps({"1": text_body})
+        else:
+            data_payload["Body"] = text_body
+
         async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.post(
                 url,
                 auth=(settings.twilio_account_sid, settings.twilio_auth_token),
-                data={"From": settings.twilio_whatsapp_from, "To": wa_to, "Body": text_body},
+                data=data_payload,
             )
             if resp.is_success:
                 return "sent", resp.json().get("sid")
             logger.warning("Twilio WhatsApp error %s: %s", resp.status_code, resp.text)
-            return "failed", None
+            try:
+                err = resp.json()
+                return "failed", f"twilio-{err.get('code')}: {err.get('message')}"
+            except Exception:
+                return "failed", f"http-{resp.status_code}"
 
     # Local dev / college demo mock
     logger.info("[WHATSAPP MOCK] To=%s | %s", to_number, text_body)

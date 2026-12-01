@@ -137,13 +137,23 @@ export function GeneratorPage() {
 
   const testWhatsapp = useMutation({
     mutationFn: () =>
-      apiFetch<{ whatsapp_number: string; delivery_status: string }>(
+      apiFetch<{
+        whatsapp_number: string;
+        delivery_status: string;
+        external_ref: string | null;
+      }>(
         "/api/v1/notifications/test-whatsapp",
         { method: "POST" },
         token
       ),
     onSuccess: (res) => {
-      setWaFeedback(`WhatsApp alert (${res.delivery_status}) sent to ${res.whatsapp_number}.`);
+      if (res.delivery_status === "failed") {
+        setWaFeedback(
+          `WhatsApp failed (${res.external_ref ?? "provider error"}). Make sure ${res.whatsapp_number} has joined the Twilio Sandbox (+14155238886).`
+        );
+      } else {
+        setWaFeedback(`WhatsApp alert (${res.delivery_status}) sent to ${res.whatsapp_number}.`);
+      }
       void qc.invalidateQueries({ queryKey: ["notifications"] });
     },
     onError: (err) => setWaFeedback(err instanceof Error ? err.message : "Failed to send alert"),

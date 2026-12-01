@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, CheckCircle, Navigation, Play, Radio } from "lucide-react";
+import { Camera, CheckCircle, Layers, Navigation, Play, Radio } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { GoogleMapWrapper } from "../components/map/GoogleMapWrapper";
+import { MUMBAI_ARTERIAL_ROADS, type RouteOverlay } from "../data/mumbaiRoadNetwork";
 import { useDriverGps } from "../hooks/useDriverGps";
+import { useTrafficSimulation } from "../hooks/useTrafficSimulation";
 
 interface DriverStop {
   stop_id: string;
@@ -38,7 +40,10 @@ export function DriverPage() {
   const qc = useQueryClient();
   const [serviceDate, setServiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [gpsEnabled, setGpsEnabled] = useState(false);
+  const [showTraffic, setShowTraffic] = useState(true);
   const [weights, setWeights] = useState<Record<string, string>>({});
+
+  const { vehicles, hazards, trafficLights, stats } = useTrafficSimulation(true);
 
   const { data } = useQuery({
     queryKey: ["driver-route-today", serviceDate],
@@ -99,6 +104,18 @@ export function DriverPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTraffic((p) => !p)}
+            className={`rounded-lg border px-2.5 py-1 text-xs font-medium flex items-center gap-1 ${
+              showTraffic
+                ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                : "bg-white border-slate-300 text-slate-700"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Traffic {showTraffic ? "ON" : "OFF"}
+          </button>
           <input
             type="date"
             value={serviceDate}
@@ -143,11 +160,39 @@ export function DriverPage() {
 
       <GoogleMapWrapper
         center={
-          stops[0] ? { lat: stops[0].lat, lng: stops[0].lng } : { lat: 19.045, lng: 72.835 }
+          stops[0] ? { lat: stops[0].lat, lng: stops[0].lng } : { lat: 19.055, lng: 72.838 }
         }
-        zoom={13}
-        heightClass="h-60"
-        polylinePoints={stops.map((s) => ({ lat: s.lat, lng: s.lng }))}
+        zoom={12}
+        heightClass="h-[440px]"
+        showTrafficLayer={showTraffic}
+        trafficSegments={MUMBAI_ARTERIAL_ROADS}
+        hazards={hazards}
+        trafficLights={trafficLights}
+        simVehicles={vehicles}
+        routes={
+          route && stops.length > 0
+            ? ([
+                {
+                  id: route.id,
+                  label: `Assigned Route (${stops.length} stops)`,
+                  durationMin: Math.max(
+                    8,
+                    Math.round(
+                      ((route.total_distance_m ?? 4000) / 1000 / 22) * 60 * (stats.rushHour ? 1.28 : 1)
+                    )
+                  ),
+                  distanceKm: Number(((route.total_distance_m ?? 4000) / 1000).toFixed(1)),
+                  isPrimary: true,
+                  points: [
+                    lastPos
+                      ? { lat: lastPos.lat, lng: lastPos.lng }
+                      : { lat: 19.0178, lng: 72.8478 },
+                    ...stops.map((s) => ({ lat: s.lat, lng: s.lng })),
+                  ],
+                },
+              ] satisfies RouteOverlay[])
+            : []
+        }
         markers={stops.map((s) => ({
           id: s.stop_id,
           lat: s.lat,

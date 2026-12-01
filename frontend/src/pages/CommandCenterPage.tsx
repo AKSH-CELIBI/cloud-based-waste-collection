@@ -207,21 +207,22 @@ export function CommandCenterPage() {
                   </button>
                 </div>
 
-                <GoogleMapWrapper
-                  center={{ lat: 19.075, lng: 72.838 }}
-                  zoom={12}
-                  heightClass="h-[460px]"
-                  showTrafficLayer={showTraffic}
-                  trafficSegments={MUMBAI_ARTERIAL_ROADS}
-                  routes={dynamicRoutes}
-                  hazards={hazards}
-                  trafficLights={trafficLights}
-                  simVehicles={vehicles}
-                  markers={mapMarkers}
-                  onRouteSelect={setSelectedRouteId}
-                />
-              </div>
+              <GoogleMapWrapper
+                center={{ lat: 19.075, lng: 72.838 }}
+                zoom={12}
+                heightClass={section === "live_map" ? "h-[600px]" : "h-[460px]"}
+                showTrafficLayer={showTraffic}
+                trafficSegments={MUMBAI_ARTERIAL_ROADS}
+                routes={dynamicRoutes}
+                hazards={hazards}
+                trafficLights={trafficLights}
+                simVehicles={vehicles}
+                markers={mapMarkers}
+                onRouteSelect={setSelectedRouteId}
+              />
+            </div>
 
+            {section !== "live_map" && (
               <SimulationDashboard
                 connected={connected}
                 stats={stats}
@@ -230,7 +231,8 @@ export function CommandCenterPage() {
                 onCommand={sendCommand}
                 onHazardTrigger={handleHazardReroute}
               />
-            </div>
+            )}
+          </div>
 
             {/* RIGHT PANEL */}
             <div className="space-y-4">

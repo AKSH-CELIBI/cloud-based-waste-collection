@@ -118,65 +118,9 @@ async def get_analytics(
             """)
         )
     ).mappings().all()
-
-    # Carbon impact: recyclables ~1.45 kg CO2e/kg, wet composting ~0.45 kg CO2e/kg
-    total_collected_kg = 0.0
-    co2_saved_kg = 0.0
-    for row in by_category:
-        kg = float(row["total_kg"])
-        total_collected_kg += kg
-        if row["category"] in ("dry", "recyclable", "e_waste"):
-            co2_saved_kg += kg * 1.45
-        elif row["category"] == "wet":
-            co2_saved_kg += kg * 0.45
-        else:
-            co2_saved_kg += kg * 0.25
-
-    # Truck capacity utilisation across latest active/completed routes
-    truck_rows = (
-        await db.execute(
-            text("""
-            SELECT v.registration_no,
-                   v.capacity_kg,
-                   COALESCE(MAX(rt.total_load_kg), 0) AS load_kg
-            FROM vehicles v
-            LEFT JOIN routes rt ON rt.vehicle_id = v.id
-              AND rt.status IN ('confirmed', 'in_progress', 'completed')
-            GROUP BY v.id, v.registration_no, v.capacity_kg
-            ORDER BY v.registration_no
-            """)
-        )
-    ).mappings().all()
-
-    truck_utilisation = []
-    for tr in truck_rows:
-        cap = float(tr["capacity_kg"])
-        load = float(tr["load_kg"])
-        pct = round(min(100.0, (load / cap) * 100.0), 1) if cap > 0 else 0.0
-        truck_utilisation.append(
-            {
-                "registration_no": tr["registration_no"],
-                "capacity_kg": cap,
-                "load_kg": load,
-                "utilisation_pct": pct,
-            }
-        )
-
-    avg_util = (
-        round(sum(t["utilisation_pct"] for t in truck_utilisation) / len(truck_utilisation), 1)
-        if truck_utilisation
-        else 0.0
-    )
-
     return {
         "requests_by_status": [dict(r) for r in by_status],
         "collected_kg_by_category": [dict(r) for r in by_category],
-        "carbon_impact": {
-            "total_collected_kg": round(total_collected_kg, 2),
-            "estimated_co2_saved_kg": round(co2_saved_kg, 2),
-            "avg_fleet_utilisation_pct": avg_util,
-        },
-        "truck_utilisation": truck_utilisation,
     }
 
 

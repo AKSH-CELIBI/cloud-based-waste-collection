@@ -109,7 +109,4 @@ async def test_driver_workflow_and_admin_analytics(
         "/api/v1/admin/analytics", headers={"Authorization": f"Bearer {admin_tok}"}
     )
     assert analytics_r.status_code == 200
-    data = analytics_r.json()
-    assert "collected_kg_by_category" in data
-    assert "carbon_impact" in data
-    assert "truck_utilisation" in data
+    assert "collected_kg_by_category" in analytics_r.json()

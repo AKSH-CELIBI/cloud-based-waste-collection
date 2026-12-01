@@ -66,7 +66,10 @@ async def process_submitted_request(db: AsyncSession, request_id: uuid.UUID) -> 
     # 3. Fetch generator details + zone_id for notifications
     info = await db.execute(
         text("""
-        SELECT u.id AS user_id, u.whatsapp_number, s.name AS site_name, s.zone_id
+        SELECT u.id AS user_id,
+               COALESCE(u.whatsapp_number, u.phone) AS whatsapp_number,
+               s.name AS site_name,
+               s.zone_id
         FROM users u
         JOIN pickup_sites s ON s.id = :site_id
         WHERE u.id = :user_id

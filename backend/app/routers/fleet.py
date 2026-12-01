@@ -366,7 +366,7 @@ async def confirm_route(
             request_id=row["id"],
             title="Truck Assigned for Today's Pickup",
             body=f"Vehicle {vehicle.registration_no} is assigned for your 06:00-12:00 pickup.",
-            whatsapp_number=u.whatsapp_number,
+            whatsapp_number=u.whatsapp_number or u.phone,
         )
 
     await db.commit()

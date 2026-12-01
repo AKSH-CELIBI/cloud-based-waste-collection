@@ -116,7 +116,7 @@ async def start_route(
             request_id=req.id,
             title="Collection Truck En Route",
             body="Your waste collection truck has started its Mumbai shift and is on the way.",
-            whatsapp_number=gen.whatsapp_number,
+            whatsapp_number=gen.whatsapp_number or gen.phone,
         )
 
     await db.commit()

@@ -47,7 +47,7 @@ async def test_flat_site_and_request_lifecycle(client: AsyncClient) -> None:
     )
     assert r1.status_code == 202, r1.text
     req_id = r1.json()["id"]
-    assert r1.json()["status"] == "submitted"
+    assert r1.json()["status"] in ("submitted", "queued")
 
     # Retry with same Idempotency-Key -> returns same request
     r2 = await client.post(

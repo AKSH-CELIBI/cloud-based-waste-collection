@@ -19,9 +19,11 @@ export function GeneratorPage() {
   const [pin, setPin] = useState({ lat: 19.0615, lng: 72.8315 });
 
   const [selectedSiteId, setSelectedSiteId] = useState("");
+  const [pickupDate, setPickupDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [category, setCategory] = useState<WasteCategory>("wet");
   const [weightKg, setWeightKg] = useState("3.5");
   const [notes, setNotes] = useState("");
+  const [feedback, setFeedback] = useState<string | null>(null);
 
   const { data: sites = [] } = useQuery({
     queryKey: ["my-sites"],
@@ -64,9 +66,6 @@ export function GeneratorPage() {
     mutationFn: () => {
       const siteId = selectedSiteId || sites[0]?.id;
       if (!siteId) throw new Error("Register a flat/site first");
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      const yyyyMmDd = tomorrow.toISOString().slice(0, 10);
       return apiFetch<PickupRequest>(
         "/api/v1/requests",
         {
@@ -76,17 +75,22 @@ export function GeneratorPage() {
             site_id: siteId,
             category,
             est_weight_kg: weightKg,
-            window_start: `${yyyyMmDd}T06:30:00+05:30`,
-            window_end: `${yyyyMmDd}T11:30:00+05:30`,
+            window_start: `${pickupDate}T06:30:00+05:30`,
+            window_end: `${pickupDate}T11:30:00+05:30`,
             notes: notes || null,
           }),
         },
         token
       );
     },
-    onSuccess: () => {
+    onSuccess: (req) => {
       setNotes("");
+      setFeedback(`Request submitted & ${req.status} for ${pickupDate} (06:30–11:30 IST).`);
       void qc.invalidateQueries({ queryKey: ["my-requests"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
+    onError: (err) => {
+      setFeedback(err instanceof Error ? err.message : "Failed to submit request");
     },
   });
 
@@ -234,7 +238,18 @@ export function GeneratorPage() {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Pickup Date
+                </label>
+                <input
+                  type="date"
+                  value={pickupDate}
+                  onChange={(e) => setPickupDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Category</label>
                 <select
@@ -266,6 +281,12 @@ export function GeneratorPage() {
                 />
               </div>
             </div>
+
+            {feedback && (
+              <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+                {feedback}
+              </div>
+            )}
 
             <input
               placeholder="Notes for collector (optional)"

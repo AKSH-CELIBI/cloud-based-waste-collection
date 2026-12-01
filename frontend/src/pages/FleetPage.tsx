@@ -28,10 +28,12 @@ export function FleetPage() {
   const { token } = useAuth();
   const qc = useQueryClient();
 
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  const [serviceDate, setServiceDate] = useState(tomorrow);
+  const today = new Date().toISOString().slice(0, 10);
+  const [serviceDate, setServiceDate] = useState(today);
   const [regNo, setRegNo] = useState("");
   const [capacityKg, setCapacityKg] = useState("600");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { data: queued = [] } = useQuery({
     queryKey: ["fleet-requests", serviceDate],
@@ -73,7 +75,7 @@ export function FleetPage() {
 
   const runOptimise = useMutation({
     mutationFn: () =>
-      apiFetch(
+      apiFetch<{ routes: RouteItem[]; unassigned_request_ids: string[] }>(
         "/api/v1/fleet/optimise",
         {
           method: "POST",
@@ -81,7 +83,19 @@ export function FleetPage() {
         },
         token
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] }),
+    onSuccess: (res) => {
+      setErrorMsg(null);
+      setStatusMsg(
+        res.routes.length > 0
+          ? `Optimised ${res.routes.length} route(s) for ${serviceDate}. Assign a driver and confirm!`
+          : `No queued requests found in your Mumbai zones for ${serviceDate}.`
+      );
+      void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] });
+    },
+    onError: (err) => {
+      setStatusMsg(null);
+      setErrorMsg(err instanceof Error ? err.message : "Optimiser failed");
+    },
   });
 
   const assignDriver = useMutation({
@@ -91,16 +105,24 @@ export function FleetPage() {
         { method: "PATCH", body: JSON.stringify({ driver_id: driverId }) },
         token
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      setStatusMsg("Driver assigned to route.");
+      void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] });
+    },
+    onError: (err) => setErrorMsg(err instanceof Error ? err.message : "Failed to assign driver"),
   });
 
   const confirmRoute = useMutation({
     mutationFn: (routeId: string) =>
       apiFetch(`/api/v1/routes/${routeId}/confirm`, { method: "POST" }, token),
     onSuccess: () => {
+      setErrorMsg(null);
+      setStatusMsg("Route confirmed & flats notified (In-App + WhatsApp)!");
       void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] });
       void qc.invalidateQueries({ queryKey: ["fleet-requests", serviceDate] });
     },
+    onError: (err) => setErrorMsg(err instanceof Error ? err.message : "Failed to confirm route"),
   });
 
   function onAddVehicle(e: FormEvent) {
@@ -134,6 +156,17 @@ export function FleetPage() {
           </button>
         </div>
       </div>
+
+      {statusMsg && (
+        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+          {statusMsg}
+        </div>
+      )}
+      {errorMsg && (
+        <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+          {errorMsg}
+        </div>
+      )}
 
       <GoogleMapWrapper
         center={{ lat: 19.045, lng: 72.835 }}

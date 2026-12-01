@@ -43,7 +43,8 @@ async def test_driver_workflow_and_admin_analytics(
     )
     assert r.status_code == 202
     req_id = uuid.UUID(r.json()["id"])
-    assert await process_submitted_request(db_session, req_id) is True
+    if r.json()["status"] == "submitted":
+        assert await process_submitted_request(db_session, req_id) is True
 
     # 2. Fleet optimises, assigns driver1, confirms route
     opt = await client.post(

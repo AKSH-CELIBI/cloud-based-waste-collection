@@ -36,12 +36,18 @@ interface TodayRouteResponse {
 export function DriverPage() {
   const { token } = useAuth();
   const qc = useQueryClient();
+  const [serviceDate, setServiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [gpsEnabled, setGpsEnabled] = useState(false);
   const [weights, setWeights] = useState<Record<string, string>>({});
 
   const { data } = useQuery({
-    queryKey: ["driver-route-today"],
-    queryFn: () => apiFetch<TodayRouteResponse>("/api/v1/driver/route/today", {}, token),
+    queryKey: ["driver-route-today", serviceDate],
+    queryFn: () =>
+      apiFetch<TodayRouteResponse>(
+        `/api/v1/driver/route/today?service_date=${serviceDate}`,
+        {},
+        token
+      ),
     refetchInterval: 10_000,
   });
 
@@ -92,7 +98,13 @@ export function DriverPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            value={serviceDate}
+            onChange={(e) => setServiceDate(e.target.value)}
+            className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
+          />
           <button
             onClick={() => setGpsEnabled((p) => !p)}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 border ${
@@ -135,6 +147,7 @@ export function DriverPage() {
         }
         zoom={13}
         heightClass="h-60"
+        polylinePoints={stops.map((s) => ({ lat: s.lat, lng: s.lng }))}
         markers={stops.map((s) => ({
           id: s.stop_id,
           lat: s.lat,

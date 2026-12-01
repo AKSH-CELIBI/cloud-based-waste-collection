@@ -1,5 +1,7 @@
 import json
+import sys
 import uuid
+from pathlib import Path
 
 import boto3
 from fastapi import APIRouter, Depends, Header, Query, status
@@ -81,7 +83,20 @@ async def create_request(
     )
     await db.commit()
     await db.refresh(req)
-    _enqueue_request(req.id)
+
+    settings = get_settings()
+    if settings.sqs_queue_url:
+        _enqueue_request(req.id)
+    elif settings.app_env == "local":
+        # Local dev without SQS: process immediately so Fleet & Notifications see it
+        lambdas_dir = Path(__file__).resolve().parents[3] / "lambdas"
+        if str(lambdas_dir) not in sys.path:
+            sys.path.insert(0, str(lambdas_dir))
+        from request_worker.handler import process_submitted_request
+
+        await process_submitted_request(db, req.id)
+        await db.refresh(req)
+
     return RequestOut.model_validate(req)
 
 

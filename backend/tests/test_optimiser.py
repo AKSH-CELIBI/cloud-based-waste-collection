@@ -57,7 +57,8 @@ async def test_optimise_and_confirm_route(
     )
     assert r.status_code == 202
     req_id = uuid.UUID(r.json()["id"])
-    assert await process_submitted_request(db_session, req_id) is True
+    if r.json()["status"] == "submitted":
+        assert await process_submitted_request(db_session, req_id) is True
 
     opt_resp = await client.post(
         "/api/v1/fleet/optimise",

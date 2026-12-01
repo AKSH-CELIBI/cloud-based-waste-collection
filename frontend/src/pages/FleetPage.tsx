@@ -1,13 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Play, Route as RouteIcon, Sparkles, Square, TrafficCone, Truck } from "lucide-react";
+import { CheckCircle2, Layers, Route as RouteIcon, Sparkles, Truck } from "lucide-react";
 import { apiFetch } from "../api/client";
 import type { RouteItem, Vehicle } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { GoogleMapWrapper } from "../components/map/GoogleMapWrapper";
+import { RouteSidePanel } from "../components/map/RouteSidePanel";
 import {
-  GoogleMapWrapper,
-  type TrafficCorridorOverlay,
-} from "../components/map/GoogleMapWrapper";
+  DEFAULT_MUMBAI_ROUTES,
+  MUMBAI_ARTERIAL_ROADS,
+} from "../data/mumbaiRoadNetwork";
 
 interface QueuedFeedItem {
   id: string;
@@ -21,31 +23,11 @@ interface QueuedFeedItem {
   lng: number;
 }
 
-interface FleetRouteStop {
-  seq: number;
-  site_name: string;
-  lat: number;
-  lng: number;
-}
-
-interface FleetRouteWithStops extends RouteItem {
-  stops: FleetRouteStop[];
-}
-
 interface DriverOption {
   id: string;
   full_name: string;
   phone: string | null;
 }
-
-const MUMBAI_DEMO_PATH = [
-  { lat: 19.0178, lng: 72.8478, label: "Dadar Depot" },
-  { lat: 19.0265, lng: 72.839, label: "Dadar Student Hostel" },
-  { lat: 19.045, lng: 72.833, label: "Mahim Causeway" },
-  { lat: 19.056, lng: 72.822, label: "Carter Rd Bypass (Alternate)" },
-  { lat: 19.0615, lng: 72.8315, label: "Greenwoods CHS, Bandra" },
-  { lat: 19.06, lng: 72.826, label: "Pali Hill Villa" },
-];
 
 export function FleetPage() {
   const { token } = useAuth();
@@ -53,21 +35,12 @@ export function FleetPage() {
 
   const today = new Date().toISOString().slice(0, 10);
   const [serviceDate, setServiceDate] = useState(today);
-  const [trafficMode, setTrafficMode] = useState<"peak" | "normal">("peak");
-  const [avoidTraffic, setAvoidTraffic] = useState(true);
-  const [simulating, setSimulating] = useState(false);
-  const [simIdx, setSimIdx] = useState(0);
-
   const [regNo, setRegNo] = useState("");
   const [capacityKg, setCapacityKg] = useState("600");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const { data: traffic = [] } = useQuery({
-    queryKey: ["fleet-traffic", trafficMode],
-    queryFn: () =>
-      apiFetch<TrafficCorridorOverlay[]>(`/api/v1/fleet/traffic?mode=${trafficMode}`, {}, token),
-  });
+  const [showTraffic, setShowTraffic] = useState(true);
+  const [selectedRouteId, setSelectedRouteId] = useState("route-primary");
 
   const { data: queued = [] } = useQuery({
     queryKey: ["fleet-requests", serviceDate],
@@ -88,29 +61,8 @@ export function FleetPage() {
   const { data: routes = [] } = useQuery({
     queryKey: ["fleet-routes", serviceDate],
     queryFn: () =>
-      apiFetch<FleetRouteWithStops[]>(
-        `/api/v1/fleet/routes?service_date=${serviceDate}`,
-        {},
-        token
-      ),
+      apiFetch<RouteItem[]>(`/api/v1/fleet/routes?service_date=${serviceDate}`, {}, token),
   });
-
-  const activeRouteStops = routes[0]?.stops ?? [];
-  const simWaypoints =
-    activeRouteStops.length > 0
-      ? [
-          { lat: 19.0178, lng: 72.8478, label: "Dadar Depot" },
-          ...activeRouteStops.map((s) => ({ lat: s.lat, lng: s.lng, label: s.site_name })),
-        ]
-      : MUMBAI_DEMO_PATH;
-
-  useEffect(() => {
-    if (!simulating) return;
-    const timer = setInterval(() => {
-      setSimIdx((prev) => (prev + 1) % simWaypoints.length);
-    }, 900);
-    return () => clearInterval(timer);
-  }, [simulating, simWaypoints.length]);
 
   const addVehicle = useMutation({
     mutationFn: () =>
@@ -134,11 +86,7 @@ export function FleetPage() {
         "/api/v1/fleet/optimise",
         {
           method: "POST",
-          body: JSON.stringify({
-            service_date: serviceDate,
-            traffic_mode: trafficMode,
-            avoid_traffic: avoidTraffic,
-          }),
+          body: JSON.stringify({ service_date: serviceDate }),
         },
         token
       ),
@@ -146,7 +94,7 @@ export function FleetPage() {
       setErrorMsg(null);
       setStatusMsg(
         res.routes.length > 0
-          ? `Optimised ${res.routes.length} ${avoidTraffic ? "traffic-avoiding alternate" : "standard"} route(s) for ${serviceDate}.`
+          ? `Optimised ${res.routes.length} route(s) for ${serviceDate}. Assign a driver and confirm!`
           : `No queued requests found in your Mumbai zones for ${serviceDate}.`
       );
       void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] });
@@ -189,111 +137,43 @@ export function FleetPage() {
     addVehicle.mutate();
   }
 
-  const alternateBypassPoints =
-    avoidTraffic && trafficMode === "peak"
-      ? [
-          { lat: 19.0178, lng: 72.8478 },
-          { lat: 19.045, lng: 72.833 },
-          { lat: 19.056, lng: 72.822 },
-          { lat: 19.066, lng: 72.8235 },
-          { lat: 19.0615, lng: 72.8315 },
-        ]
-      : undefined;
-
-  const currentTruck = simulating
-    ? {
-        lat: simWaypoints[simIdx]?.lat ?? 19.0178,
-        lng: simWaypoints[simIdx]?.lng ?? 72.8478,
-        label: `Live Truck · Near ${simWaypoints[simIdx]?.label ?? "Mumbai"} (24 km/h)`,
-      }
-    : null;
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white border border-slate-200 p-4">
         <div>
           <h1 className="text-lg font-bold text-slate-900">Fleet Dispatch (06:00–12:00 IST)</h1>
           <p className="text-xs text-slate-500">
-            Mumbai Traffic Overlay · OR-Tools Alternate Route · Live Truck Simulator
+            Queued requests in your Mumbai zones · OR-Tools CVRPTW optimiser
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={trafficMode}
-            onChange={(e) => setTrafficMode(e.target.value as "peak" | "normal")}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium"
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowTraffic((prev) => !prev)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 ${
+              showTraffic
+                ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                : "bg-white border-slate-300 text-slate-700"
+            }`}
           >
-            <option value="peak">Traffic: 09:00 AM Peak Rush</option>
-            <option value="normal">Traffic: 06:30 AM Light</option>
-          </select>
-
-          <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={avoidTraffic}
-              onChange={(e) => setAvoidTraffic(e.target.checked)}
-              className="rounded accent-emerald-600"
-            />
-            Avoid Busy Areas
-          </label>
-
+            <Layers className="h-3.5 w-3.5" />
+            Traffic {showTraffic ? "ON" : "OFF"}
+          </button>
           <input
             type="date"
             value={serviceDate}
             onChange={(e) => setServiceDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
           />
-
-          <button
-            type="button"
-            onClick={() => {
-              setSimIdx(0);
-              setSimulating((s) => !s);
-            }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 border ${
-              simulating
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-            }`}
-          >
-            {simulating ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            {simulating ? "Stop Truck Sim" : "Simulate Live Truck"}
-          </button>
-
           <button
             onClick={() => runOptimise.mutate()}
             disabled={runOptimise.isPending}
-            className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium px-4 py-2 flex items-center gap-1.5 disabled:opacity-50"
+            className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 flex items-center gap-1.5 disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" />
             {runOptimise.isPending ? "Optimising..." : "Run Optimiser"}
           </button>
         </div>
-      </div>
-
-      {/* Traffic Legend */}
-      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 px-1">
-        <span className="flex items-center gap-1.5 font-medium">
-          <TrafficCone className="h-3.5 w-3.5 text-red-600" />
-          Synthetic Mumbai Traffic:
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-red-600 inline-block" /> Heavy Busy Area
-          (1.8x)
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-500 inline-block" /> Moderate (1.4x)
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-green-600 inline-block" /> Clear Bypass
-        </span>
-        {alternateBypassPoints && (
-          <span className="flex items-center gap-1 text-sky-700 font-medium">
-            <span className="w-4 border-t-2 border-dashed border-sky-600 inline-block" /> Alternate
-            Traffic-Free Route
-          </span>
-        )}
       </div>
 
       {statusMsg && (
@@ -307,22 +187,35 @@ export function FleetPage() {
         </div>
       )}
 
-      <GoogleMapWrapper
-        center={{ lat: 19.05, lng: 72.835 }}
-        zoom={12}
-        heightClass="h-80"
-        trafficCorridors={traffic}
-        polylinePoints={activeRouteStops.map((s) => ({ lat: s.lat, lng: s.lng }))}
-        alternatePolylinePoints={alternateBypassPoints}
-        truckPosition={currentTruck}
-        markers={queued.map((q) => ({
-          id: q.id,
-          lat: q.lat,
-          lng: q.lng,
-          label: `${q.site_name} (${q.category}, ${q.est_weight_kg} kg)`,
-          color: q.category === "wet" ? "#059669" : "#0284c7",
-        }))}
-      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2">
+          <GoogleMapWrapper
+            center={{ lat: 19.075, lng: 72.838 }}
+            zoom={12}
+            heightClass="h-80"
+            showTrafficLayer={showTraffic}
+            trafficSegments={MUMBAI_ARTERIAL_ROADS}
+            routes={DEFAULT_MUMBAI_ROUTES.map((r) => ({
+              ...r,
+              isPrimary: r.id === selectedRouteId,
+            }))}
+            onRouteSelect={(rid) => setSelectedRouteId(rid)}
+            markers={queued.map((q) => ({
+              id: q.id,
+              lat: q.lat,
+              lng: q.lng,
+              label: `${q.site_name} (${q.category}, ${q.est_weight_kg} kg)`,
+              color: q.category === "wet" ? "#059669" : "#0284c7",
+            }))}
+          />
+        </div>
+        <RouteSidePanel
+          routes={DEFAULT_MUMBAI_ROUTES}
+          trafficSegments={MUMBAI_ARTERIAL_ROADS}
+          selectedRouteId={selectedRouteId}
+          onSelectRoute={setSelectedRouteId}
+        />
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Routes List */}
@@ -351,12 +244,6 @@ export function FleetPage() {
                       {rt.status}
                     </span>
                   </div>
-
-                  {rt.stops.length > 0 && (
-                    <p className="text-[11px] text-slate-500">
-                      Stops: {rt.stops.map((s) => `#${s.seq} ${s.site_name}`).join(" → ")}
-                    </p>
-                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <select

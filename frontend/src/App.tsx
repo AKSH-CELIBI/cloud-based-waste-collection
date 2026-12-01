@@ -2,9 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { NotificationBell } from "./components/NotificationBell";
-import { AdminPage } from "./pages/AdminPage";
+import { CommandCenterPage } from "./pages/CommandCenterPage";
 import { DriverPage } from "./pages/DriverPage";
-import { FleetPage } from "./pages/FleetPage";
 import { GeneratorPage } from "./pages/GeneratorPage";
 import { LoginPage } from "./pages/LoginPage";
 
@@ -37,19 +36,17 @@ function AppRoutes() {
           </button>
         </div>
       </header>
-      <main className="flex-1 p-4 max-w-7xl w-full mx-auto">
+      <main className="flex-1 p-4 max-w-[1600px] w-full mx-auto">
         <Routes>
           <Route
             path="/"
             element={
               user.role === "generator" ? (
                 <GeneratorPage />
-              ) : user.role === "fleet_manager" ? (
-                <FleetPage />
               ) : user.role === "driver" ? (
                 <DriverPage />
               ) : (
-                <AdminPage />
+                <CommandCenterPage />
               )
             }
           />

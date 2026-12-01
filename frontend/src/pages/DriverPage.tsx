@@ -3,10 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, CheckCircle, Navigation, Play, Radio } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import {
-  GoogleMapWrapper,
-  type TrafficCorridorOverlay,
-} from "../components/map/GoogleMapWrapper";
+import { GoogleMapWrapper } from "../components/map/GoogleMapWrapper";
 import { useDriverGps } from "../hooks/useDriverGps";
 
 interface DriverStop {
@@ -42,12 +39,6 @@ export function DriverPage() {
   const [serviceDate, setServiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [gpsEnabled, setGpsEnabled] = useState(false);
   const [weights, setWeights] = useState<Record<string, string>>({});
-
-  const { data: traffic = [] } = useQuery({
-    queryKey: ["driver-traffic"],
-    queryFn: () =>
-      apiFetch<TrafficCorridorOverlay[]>("/api/v1/fleet/traffic?mode=peak", {}, token),
-  });
 
   const { data } = useQuery({
     queryKey: ["driver-route-today", serviceDate],
@@ -156,9 +147,7 @@ export function DriverPage() {
         }
         zoom={13}
         heightClass="h-60"
-        trafficCorridors={traffic}
         polylinePoints={stops.map((s) => ({ lat: s.lat, lng: s.lng }))}
-        truckPosition={lastPos ? { lat: lastPos.lat, lng: lastPos.lng, label: "My Truck" } : null}
         markers={stops.map((s) => ({
           id: s.stop_id,
           lat: s.lat,

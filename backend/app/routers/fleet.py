@@ -23,7 +23,7 @@ LAMBDAS_DIR = Path(__file__).resolve().parents[3] / "lambdas"
 if str(LAMBDAS_DIR) not in sys.path:
     sys.path.insert(0, str(LAMBDAS_DIR))
 
-from optimiser.solver import StopInput, VehicleInput, solve_cvrptw  # noqa: E402
+from optimiser.solver import HazardInput, StopInput, VehicleInput, solve_cvrptw  # noqa: E402
 
 router = APIRouter(tags=["fleet & routes"])
 
@@ -372,3 +372,209 @@ async def confirm_route(
     await db.commit()
     await db.refresh(route)
     return RouteOut.model_validate(route)
+
+
+@router.get("/fleet/live-trucks")
+async def get_live_trucks(
+    service_date: date | None = Query(default=None),
+    user: User = Depends(
+        require_roles(UserRole.FLEET_MANAGER, UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    """Return enriched telemetry for waste collection trucks (distinct from civilian traffic)."""
+    settings = get_settings()
+    tz = ZoneInfo(settings.timezone)
+    target_date = service_date or datetime.now(tz).date()
+
+    veh_stmt = select(Vehicle)
+    if user.role == UserRole.FLEET_MANAGER:
+        veh_stmt = veh_stmt.where(Vehicle.fleet_id == user.fleet_id)
+    vehicles = (await db.execute(veh_stmt)).scalars().all()
+
+    results: list[dict[str, object]] = []
+    for v in vehicles:
+        route = (
+            await db.execute(
+                select(Route)
+                .where(
+                    Route.vehicle_id == v.id,
+                    Route.service_date == target_date,
+                    Route.status.in_(
+                        [RouteStatus.DRAFT, RouteStatus.CONFIRMED, RouteStatus.IN_PROGRESS]
+                    ),
+                )
+                .order_by(Route.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+        driver_info: dict[str, str | None] | None = None
+        stops_list: list[dict[str, object]] = []
+        if route and route.driver_id:
+            drv = (
+                await db.execute(select(User).where(User.id == route.driver_id))
+            ).scalar_one_or_none()
+            if drv:
+                driver_info = {"id": str(drv.id), "full_name": drv.full_name, "phone": drv.phone}
+
+        if route:
+            stop_rows = (
+                await db.execute(
+                    text("""
+                    SELECT rs.id AS stop_id, rs.seq, rs.eta, rs.arrived_at, rs.completed_at,
+                           r.id AS request_id, r.category, r.est_weight_kg, r.status,
+                           s.name AS site_name, s.address,
+                           ST_Y(s.location::geometry) AS lat, ST_X(s.location::geometry) AS lng
+                    FROM route_stops rs
+                    JOIN pickup_requests r ON r.id = rs.request_id
+                    JOIN pickup_sites s ON s.id = r.site_id
+                    WHERE rs.route_id = :route_id
+                    ORDER BY rs.seq
+                    """),
+                    {"route_id": route.id},
+                )
+            ).mappings().all()
+            stops_list = [dict(s) for s in stop_rows]
+
+        next_stop = next((s for s in stops_list if s["completed_at"] is None), None)
+        cur_lat = float(str(next_stop["lat"])) if next_stop else settings.depot_lat
+        cur_lng = float(str(next_stop["lng"])) if next_stop else settings.depot_lng
+        load_kg = route.total_load_kg if route else Decimal("0.00")
+        remaining_kg = max(Decimal("0.00"), v.capacity_kg - load_kg)
+
+        results.append(
+            {
+                "vehicle_id": str(v.id),
+                "registration_no": v.registration_no,
+                "capacity_kg": float(v.capacity_kg),
+                "current_load_kg": float(load_kg),
+                "remaining_capacity_kg": float(remaining_kg),
+                "vehicle_status": v.status.value,
+                "route_id": str(route.id) if route else None,
+                "route_status": route.status.value if route else "idle",
+                "driver": driver_info,
+                "current_lat": cur_lat,
+                "current_lng": cur_lng,
+                "current_destination": next_stop["site_name"] if next_stop else "Dadar Depot",
+                "distance_remaining_m": route.total_distance_m if route else 0,
+                "eta": next_stop["eta"] if next_stop else None,
+                "assigned_stops": stops_list,
+            }
+        )
+
+    return results
+
+
+class RerouteHazardBody(BaseModel):
+    service_date: date
+    hazard_lat: float
+    hazard_lng: float
+    hazard_type: str = "roadblock"
+    rush_hour: bool = True
+
+
+@router.post("/fleet/reroute-on-hazard")
+async def reroute_on_hazard(
+    body: RerouteHazardBody,
+    user: User = Depends(
+        require_roles(UserRole.FLEET_MANAGER, UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Recalculate active waste routes avoiding a simulated accident or roadblock."""
+    settings = get_settings()
+    tz = ZoneInfo(settings.timezone)
+    shift_start = datetime.combine(
+        body.service_date, time(settings.shift_start_hour, 0), tzinfo=tz
+    )
+
+    route_stmt = (
+        select(Route, Vehicle)
+        .join(Vehicle, Vehicle.id == Route.vehicle_id)
+        .where(
+            Route.service_date == body.service_date,
+            Route.status.in_([RouteStatus.DRAFT, RouteStatus.CONFIRMED]),
+        )
+    )
+    if user.role == UserRole.FLEET_MANAGER:
+        route_stmt = route_stmt.where(Vehicle.fleet_id == user.fleet_id)
+    route_rows = (await db.execute(route_stmt)).all()
+
+    if not route_rows:
+        return {"recalculated_routes": 0, "routes": []}
+
+    hz = HazardInput(lat=body.hazard_lat, lng=body.hazard_lng, radius_m=550.0, penalty_factor=3.0)
+    updated_summary: list[dict[str, object]] = []
+
+    for route, vehicle in route_rows:
+        stop_rows = (
+            await db.execute(
+                text("""
+                SELECT rs.id AS stop_id, r.id AS request_id, r.est_weight_kg,
+                       r.window_start, r.window_end,
+                       ST_Y(s.location::geometry) AS lat, ST_X(s.location::geometry) AS lng
+                FROM route_stops rs
+                JOIN pickup_requests r ON r.id = rs.request_id
+                JOIN pickup_sites s ON s.id = r.site_id
+                WHERE rs.route_id = :route_id
+                ORDER BY rs.seq
+                """),
+                {"route_id": route.id},
+            )
+        ).mappings().all()
+        if not stop_rows:
+            continue
+
+        stops_in = [
+            StopInput(
+                request_id=str(r["request_id"]),
+                lat=float(r["lat"]),
+                lng=float(r["lng"]),
+                demand_kg=Decimal(str(r["est_weight_kg"])),
+                window_start_min=max(
+                    0, int((r["window_start"] - shift_start).total_seconds() // 60)
+                ),
+                window_end_min=min(
+                    360, int((r["window_end"] - shift_start).total_seconds() // 60)
+                ),
+            )
+            for r in stop_rows
+        ]
+        solve = solve_cvrptw(
+            settings.depot_lat,
+            settings.depot_lng,
+            stops_in,
+            [VehicleInput(vehicle_id=str(vehicle.id), capacity_kg=vehicle.capacity_kg)],
+            hazards=[hz],
+            rush_hour=body.rush_hour,
+        )
+        if solve.routes:
+            pr = solve.routes[0]
+            route.total_distance_m = pr.total_distance_m
+            route.solver_status = f"{solve.solver_status}:REROUTED_{body.hazard_type.upper()}"
+            for ps in pr.stops:
+                await db.execute(
+                    text("""
+                    UPDATE route_stops
+                    SET seq = :seq, eta = :eta
+                    WHERE route_id = :route_id AND request_id = :request_id
+                    """),
+                    {
+                        "seq": ps.seq,
+                        "eta": shift_start + timedelta(minutes=ps.eta_min),
+                        "route_id": route.id,
+                        "request_id": uuid.UUID(ps.request_id),
+                    },
+                )
+            updated_summary.append(
+                {
+                    "route_id": str(route.id),
+                    "vehicle_id": str(vehicle.id),
+                    "total_distance_m": pr.total_distance_m,
+                    "solver_status": route.solver_status,
+                }
+            )
+
+    await db.commit()
+    return {"recalculated_routes": len(updated_summary), "routes": updated_summary}

@@ -84,3 +84,26 @@ async def test_optimise_and_confirm_route(
         headers={"Authorization": f"Bearer {fm_tok}"},
     )
     assert conf_again.status_code == 409
+
+    # Live trucks telemetry endpoint
+    trucks_resp = await client.get(
+        f"/api/v1/fleet/live-trucks?service_date={service_day.isoformat()}",
+        headers={"Authorization": f"Bearer {fm_tok}"},
+    )
+    assert trucks_resp.status_code == 200
+    assert len(trucks_resp.json()) >= 1
+
+    # Reroute on simulated roadblock
+    reroute_resp = await client.post(
+        "/api/v1/fleet/reroute-on-hazard",
+        headers={"Authorization": f"Bearer {fm_tok}"},
+        json={
+            "service_date": service_day.isoformat(),
+            "hazard_lat": 19.0450,
+            "hazard_lng": 72.8380,
+            "hazard_type": "roadblock",
+            "rush_hour": True,
+        },
+    )
+    assert reroute_resp.status_code == 200
+    assert reroute_resp.json()["recalculated_routes"] >= 1

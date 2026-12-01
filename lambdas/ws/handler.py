@@ -41,6 +41,49 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     body = json.loads(event.get("body") or "{}")
     action = body.get("action")
 
+    if action == "sim_batch":
+        # Batched civilian vehicle frame from Node.js sim-service (isolated from Postgres)
+        stats = body.get("stats", {})
+        print(
+            json.dumps(
+                {
+                    "_aws": {
+                        "Timestamp": int(time.time() * 1000),
+                        "CloudWatchMetrics": [
+                            {
+                                "Namespace": "WasteCloud/Simulation",
+                                "Dimensions": [["Environment"]],
+                                "Metrics": [
+                                    {"Name": "ActiveVehicles", "Unit": "Count"},
+                                    {"Name": "SimTickMs", "Unit": "Milliseconds"},
+                                ],
+                            }
+                        ],
+                    },
+                    "Environment": os.environ.get("APP_ENV", "prod"),
+                    "ActiveVehicles": stats.get("vehicleCount", 0),
+                    "SimTickMs": stats.get("tickMs", 0),
+                }
+            )
+        )
+        if domain:
+            apigw = boto3.client(
+                "apigatewaymanagementapi",
+                endpoint_url=f"https://{domain}/{stage}",
+            )
+            subs = conn_table.query(
+                IndexName="channel-index",
+                KeyConditionExpression="channel = :ch",
+                ExpressionAttributeValues={":ch": "sim:global"},
+            ).get("Items", [])
+            payload = json.dumps(body).encode()
+            for sub in subs:
+                try:
+                    apigw.post_to_connection(ConnectionId=sub["connection_id"], Data=payload)
+                except Exception:
+                    conn_table.delete_item(Key={"connection_id": sub["connection_id"]})
+        return {"statusCode": 200, "body": "sim_batch_broadcast"}
+
     if action == "gps":
         vehicle_id = str(body["vehicle_id"])
         ts = int(time.time() * 1000)

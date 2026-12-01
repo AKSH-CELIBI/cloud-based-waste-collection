@@ -177,9 +177,14 @@ resource "aws_s3_bucket" "web" {
   force_destroy = true
 }
 
-# 6. API Gateway WebSocket API (1M msgs/month Free Tier)
+# 6. API Gateway WebSocket API (1M msgs/month Free Tier) + CloudWatch Monitoring
 resource "aws_apigatewayv2_api" "ws" {
   name                       = "${var.project_name}-ws"
   protocol_type              = "WEBSOCKET"
   route_selection_expression = "$request.body.action"
+}
+
+resource "aws_cloudwatch_log_group" "sim_logs" {
+  name              = "/aws/waste-cloud/${var.project_name}/simulation"
+  retention_in_days = 7
 }

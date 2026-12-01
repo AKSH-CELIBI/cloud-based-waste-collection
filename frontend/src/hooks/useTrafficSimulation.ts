@@ -18,6 +18,13 @@ export interface SimStats {
   tickMs: number;
 }
 
+export interface TrafficLightDatum {
+  nodeId: string;
+  lat: number;
+  lng: number;
+  state: "green" | "red";
+}
+
 interface SimBatchPayload {
   type: "sim_batch";
   stats: SimStats;
@@ -29,6 +36,7 @@ interface SimBatchPayload {
     lat: number;
     lng: number;
   }[];
+  trafficLights?: TrafficLightDatum[];
   vehicles: [string, number, number, number, number, number, number][];
 }
 
@@ -37,9 +45,9 @@ const SIM_WS_URL =
 
 const DEFAULT_STATS: SimStats = {
   running: false,
-  vehicleCount: 100,
+  vehicleCount: 500,
   movingVehicles: 0,
-  stationaryVehicles: 100,
+  stationaryVehicles: 500,
   avgSpeedKmh: 0,
   congestedRoads: 0,
   avgTrafficDensity: 32,
@@ -54,6 +62,7 @@ export function useTrafficSimulation(enabled = true) {
   const [vehicles, setVehicles] = useState<SimVehicleDatum[]>([]);
   const [stats, setStats] = useState<SimStats>(DEFAULT_STATS);
   const [hazards, setHazards] = useState<HazardMarker[]>([]);
+  const [trafficLights, setTrafficLights] = useState<TrafficLightDatum[]>([]);
   const [lastPayloadBytes, setLastPayloadBytes] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -79,6 +88,7 @@ export function useTrafficSimulation(enabled = true) {
           const data = JSON.parse(raw) as SimBatchPayload;
           if (data.type === "sim_batch") {
             setStats(data.stats);
+            if (data.trafficLights) setTrafficLights(data.trafficLights);
             setHazards(
               data.hazards.map((h) => ({
                 id: h.id,
@@ -136,6 +146,7 @@ export function useTrafficSimulation(enabled = true) {
     vehicles,
     stats,
     hazards,
+    trafficLights,
     lastPayloadBytes,
     sendCommand,
   };

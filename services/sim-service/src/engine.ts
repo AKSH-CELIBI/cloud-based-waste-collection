@@ -35,6 +35,13 @@ export interface SimVehicle {
   stationary: boolean;
 }
 
+export interface TrafficLightState {
+  nodeId: string;
+  lat: number;
+  lng: number;
+  state: "green" | "red";
+}
+
 export interface SimStats {
   running: boolean;
   vehicleCount: number;
@@ -63,17 +70,32 @@ const DENSITY_FACTOR: Record<TrafficDensity, number> = {
   high: 0.42,
 };
 
+const SIGNAL_NODES = [
+  "mahim",
+  "bandra_station",
+  "bandra_linking",
+  "santacruz_weh",
+  "santacruz_sv",
+  "andheri_weh",
+  "andheri_sv",
+  "juhu",
+];
+
+const CITY_CRUISE_KMH = 34; // Constant Mumbai city-specific speed
+
 export class SimulationEngine {
   vehicles: SimVehicle[] = [];
   hazards: SimHazard[] = [];
+  trafficLights: Map<string, "green" | "red"> = new Map();
+  simTimeSec = 0;
   running = false;
-  targetCount = 100;
+  targetCount = 500;
   densityMode: TrafficDensity = "medium";
   rushHour = false;
   speedMultiplier = 1.0;
   lastTickMs = 0;
 
-  constructor(initialCount = 100) {
+  constructor(initialCount = 500) {
     this.targetCount = initialCount;
     this.reset(initialCount);
   }
@@ -144,8 +166,15 @@ export class SimulationEngine {
   step(dtSeconds = 0.25): void {
     const t0 = performance.now();
     const effectiveDt = dtSeconds * this.speedMultiplier;
-    const rushFactor = this.rushHour ? 0.55 : 1.0;
+    this.simTimeSec += effectiveDt;
+    const rushFactor = this.rushHour ? 0.65 : 1.0;
     const densityFactor = DENSITY_FACTOR[this.densityMode];
+
+    // Update Mumbai intersection traffic lights (12s green, 8s red, staggered phases)
+    SIGNAL_NODES.forEach((nodeId, idx) => {
+      const phase = (this.simTimeSec + idx * 4) % 20;
+      this.trafficLights.set(nodeId, phase < 12 ? "green" : "red");
+    });
 
     // Group vehicles by segment for collision-free car-following spacing
     const bySeg = new Map<string, SimVehicle[]>();
@@ -171,10 +200,15 @@ export class SimulationEngine {
         const minGap = 15 / seg.lengthMeters; // 15m safe car-following gap
 
         let desiredKmh =
-          seg.maxSpeedKmh * TYPE_SPEED_FACTOR[v.vehicleType] * densityFactor * rushFactor * segCrowding;
+          Math.min(seg.maxSpeedKmh, CITY_CRUISE_KMH) * densityFactor * rushFactor * segCrowding;
 
         if (isHazard) {
           desiredKmh *= 0.15;
+        }
+        // Stop at red traffic light near the end of the road segment
+        const lightAtEnd = this.trafficLights.get(seg.toNode);
+        if (lightAtEnd === "red" && v.progress >= 0.88) {
+          desiredKmh = 0;
         }
         if (ahead && ahead.progress - v.progress < minGap) {
           desiredKmh = 0;
@@ -256,6 +290,12 @@ export class SimulationEngine {
       type: "sim_batch",
       stats: this.getStats(),
       hazards: this.hazards,
+      trafficLights: SIGNAL_NODES.map((nodeId) => ({
+        nodeId,
+        lat: MUMBAI_NODES[nodeId].lat,
+        lng: MUMBAI_NODES[nodeId].lng,
+        state: this.trafficLights.get(nodeId) ?? "green",
+      })),
       vehicles: this.vehicles.map((v) => [
         v.id,
         Math.round(v.lat * 1e5) / 1e5,

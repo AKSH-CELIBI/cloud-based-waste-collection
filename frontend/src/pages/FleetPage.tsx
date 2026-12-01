@@ -6,10 +6,7 @@ import type { RouteItem, Vehicle } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { GoogleMapWrapper } from "../components/map/GoogleMapWrapper";
 import { RouteSidePanel } from "../components/map/RouteSidePanel";
-import {
-  DEFAULT_MUMBAI_ROUTES,
-  MUMBAI_ARTERIAL_ROADS,
-} from "../data/mumbaiRoadNetwork";
+import { MUMBAI_ARTERIAL_ROADS } from "../data/mumbaiRoadNetwork";
 
 interface QueuedFeedItem {
   id: string;
@@ -195,10 +192,7 @@ export function FleetPage() {
             heightClass="h-80"
             showTrafficLayer={showTraffic}
             trafficSegments={MUMBAI_ARTERIAL_ROADS}
-            routes={DEFAULT_MUMBAI_ROUTES.map((r) => ({
-              ...r,
-              isPrimary: r.id === selectedRouteId,
-            }))}
+            routes={[]}
             onRouteSelect={(rid) => setSelectedRouteId(rid)}
             markers={queued.map((q) => ({
               id: q.id,
@@ -210,7 +204,7 @@ export function FleetPage() {
           />
         </div>
         <RouteSidePanel
-          routes={DEFAULT_MUMBAI_ROUTES}
+          routes={[]}
           trafficSegments={MUMBAI_ARTERIAL_ROADS}
           selectedRouteId={selectedRouteId}
           onSelectRoute={setSelectedRouteId}

@@ -30,7 +30,13 @@ export function RouteSidePanel({
       </div>
 
       <div className="space-y-2">
-        {routes.map((r) => {
+        {routes.length === 0 ? (
+          <p className="text-xs text-slate-500 py-2">
+            No active collection routes yet. Optimise &amp; confirm a queued request to display
+            the collector-to-pickup blue route.
+          </p>
+        ) : (
+          routes.map((r) => {
           const active = r.id === selectedRouteId || r.isPrimary;
           return (
             <button
@@ -65,7 +71,8 @@ export function RouteSidePanel({
               </div>
             </button>
           );
-        })}
+        })
+        )}
       </div>
     </div>
   );

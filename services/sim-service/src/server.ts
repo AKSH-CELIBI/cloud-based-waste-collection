@@ -3,7 +3,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import { SimulationEngine, type TrafficDensity } from "./engine.js";
 
 const PORT = Number(process.env.SIM_PORT || 8081);
-const engine = new SimulationEngine(100);
+const engine = new SimulationEngine(500);
+engine.start();
 
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");

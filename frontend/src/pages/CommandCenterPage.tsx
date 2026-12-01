@@ -17,7 +17,6 @@ import { GoogleMapWrapper } from "../components/map/GoogleMapWrapper";
 import { RouteSidePanel } from "../components/map/RouteSidePanel";
 import { SimulationDashboard } from "../components/sim/SimulationDashboard";
 import {
-  DEFAULT_MUMBAI_ROUTES,
   MUMBAI_ARTERIAL_ROADS,
   type RouteOverlay,
 } from "../data/mumbaiRoadNetwork";
@@ -59,7 +58,7 @@ export function CommandCenterPage() {
   const canViewFleet =
     user?.role === "fleet_manager" || user?.role === "admin" || user?.role === "super_admin";
 
-  const { connected, vehicles, stats, hazards, lastPayloadBytes, sendCommand } =
+  const { connected, vehicles, stats, hazards, trafficLights, lastPayloadBytes, sendCommand } =
     useTrafficSimulation(true);
 
   const { data: liveTrucks = [] } = useQuery({
@@ -99,15 +98,28 @@ export function CommandCenterPage() {
     }
   }
 
-  // Adjust route duration dynamically based on rushHour / hazards
-  const dynamicRoutes: RouteOverlay[] = DEFAULT_MUMBAI_ROUTES.map((r) => {
-    const multiplier = (stats.rushHour ? 1.28 : 1.0) + hazards.length * 0.12;
-    return {
-      ...r,
-      durationMin: Math.round(r.durationMin * multiplier),
-      isPrimary: r.id === selectedRouteId,
-    };
-  });
+  // Blue line ONLY shows real paths from collector trucks to accepted/assigned pickup stops
+  const dynamicRoutes: RouteOverlay[] = liveTrucks
+    .filter((t) => t.assigned_stops.length > 0)
+    .map((t, idx) => {
+      const distKm = t.distance_remaining_m ? t.distance_remaining_m / 1000 : 2.5;
+      const multiplier = (stats.rushHour ? 1.28 : 1.0) + hazards.length * 0.12;
+      const baseMin = Math.max(5, Math.round((distKm / 22) * 60 + t.assigned_stops.length * 4));
+      return {
+        id: `truck-route-${t.vehicle_id}`,
+        label: `${t.registration_no} → ${t.assigned_stops.length} Pickup(s)`,
+        durationMin: Math.round(baseMin * multiplier),
+        distanceKm: Number(distKm.toFixed(1)),
+        isPrimary:
+          selectedRouteId === `truck-route-${t.vehicle_id}` ||
+          (!selectedRouteId && idx === 0),
+        note: t.driver ? `Driver: ${t.driver.full_name}` : "Assigned route",
+        points: [
+          { lat: 19.0178, lng: 72.8478 }, // Collector depot / start
+          ...t.assigned_stops.map((s) => ({ lat: s.lat, lng: s.lng })),
+        ],
+      };
+    });
 
   // Build map markers: distinct green garbage trucks + pickup stops
   const mapMarkers = [
@@ -203,6 +215,7 @@ export function CommandCenterPage() {
                   trafficSegments={MUMBAI_ARTERIAL_ROADS}
                   routes={dynamicRoutes}
                   hazards={hazards}
+                  trafficLights={trafficLights}
                   simVehicles={vehicles}
                   markers={mapMarkers}
                   onRouteSelect={setSelectedRouteId}

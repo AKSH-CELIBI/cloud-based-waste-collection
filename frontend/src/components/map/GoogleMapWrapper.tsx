@@ -36,6 +36,7 @@ interface GoogleMapWrapperProps {
   trafficSegments?: TrafficSegment[];
   hazards?: HazardMarker[];
   simVehicles?: SimVehicleDatum[];
+  trafficLights?: { nodeId: string; lat: number; lng: number; state: "green" | "red" }[];
   showTrafficLayer?: boolean;
   heightClass?: string;
   onMapClick?: (lat: number, lng: number) => void;
@@ -176,6 +177,7 @@ function LeafletFallbackMap({
   trafficSegments,
   hazards,
   simVehicles,
+  trafficLights,
   showTrafficLayer,
   heightClass,
   onMapClick,
@@ -190,6 +192,7 @@ function LeafletFallbackMap({
     | "trafficSegments"
     | "hazards"
     | "simVehicles"
+    | "trafficLights"
     | "showTrafficLayer"
     | "heightClass"
   >
@@ -345,7 +348,21 @@ function LeafletFallbackMap({
       ).addTo(group);
     }
 
-    // 4. Hazards (Accidents / Roadblocks)
+    // 4. Traffic Signals (Red / Green lights at Mumbai junctions)
+    trafficLights.forEach((tl) => {
+      L.circleMarker([tl.lat, tl.lng], {
+        radius: 5,
+        fillColor: tl.state === "red" ? "#dc2626" : "#16a34a",
+        color: "#0f172a",
+        weight: 1.5,
+        opacity: 1,
+        fillOpacity: 0.95,
+      })
+        .addTo(group)
+        .bindTooltip(`Signal (${tl.nodeId}): ${tl.state.toUpperCase()}`);
+    });
+
+    // 5. Hazards (Accidents / Roadblocks)
     hazards.forEach((h) => {
       const icon = L.divIcon({
         className: "hazard-pin",
@@ -384,7 +401,7 @@ function LeafletFallbackMap({
         if (m.onClick) cm.on("click", m.onClick);
       }
     });
-  }, [markers, polylinePoints, routes, trafficSegments, hazards, showTrafficLayer, onRouteSelect]);
+  }, [markers, polylinePoints, routes, trafficSegments, hazards, trafficLights, showTrafficLayer, onRouteSelect]);
 
   return (
     <div className={`relative ${heightClass} w-full rounded-xl overflow-hidden border border-slate-200 z-0`}>
@@ -406,6 +423,7 @@ export function GoogleMapWrapper({
   trafficSegments = [],
   hazards = [],
   simVehicles = [],
+  trafficLights = [],
   showTrafficLayer = false,
   heightClass = "h-72",
   onMapClick,
@@ -422,6 +440,7 @@ export function GoogleMapWrapper({
         trafficSegments={trafficSegments}
         hazards={hazards}
         simVehicles={simVehicles}
+        trafficLights={trafficLights}
         showTrafficLayer={showTrafficLayer}
         heightClass={heightClass}
         onMapClick={onMapClick}

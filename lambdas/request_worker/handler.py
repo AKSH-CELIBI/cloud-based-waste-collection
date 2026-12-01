@@ -69,22 +69,29 @@ async def process_submitted_request(db: AsyncSession, request_id: uuid.UUID) -> 
         SELECT u.id AS user_id,
                COALESCE(u.whatsapp_number, u.phone) AS whatsapp_number,
                s.name AS site_name,
-               s.zone_id
+               s.zone_id,
+               r.category::text AS category,
+               r.est_weight_kg
         FROM users u
+        JOIN pickup_requests r ON r.id = :request_id
         JOIN pickup_sites s ON s.id = :site_id
         WHERE u.id = :user_id
         """),
-        {"site_id": row["site_id"], "user_id": row["requested_by"]},
+        {"request_id": request_id, "site_id": row["site_id"], "user_id": row["requested_by"]},
     )
     info_row = info.mappings().first()
     if info_row is not None:
-        # In-app FIRST, then WhatsApp
+        # In-app FIRST, then WhatsApp confirmation
         await notify_user(
             db=db,
             user_id=info_row["user_id"],
             request_id=request_id,
-            title="Pickup Request Queued",
-            body=f"Your pickup request for {info_row['site_name']} is queued for 06:00-12:00.",
+            title="Pickup Request Confirmed & Queued",
+            body=(
+                f"Confirmed! Your {info_row['category']} waste pickup "
+                f"({info_row['est_weight_kg']} kg) for {info_row['site_name']} "
+                f"is queued for 06:00-12:00 IST. Ref: #{str(request_id)[:8]}"
+            ),
             whatsapp_number=info_row["whatsapp_number"],
         )
 

@@ -36,12 +36,20 @@ async def _send_whatsapp_message(to_number: str, text_body: str) -> tuple[str, s
             logger.warning("Meta WhatsApp API error %s: %s", resp.status_code, resp.text)
             return "failed", None
 
-    if provider == "twilio" and settings.twilio_account_sid and settings.twilio_auth_token:
+    if provider == "twilio":
+        if not settings.twilio_account_sid or not settings.twilio_auth_token:
+            logger.warning("WHATSAPP_PROVIDER=twilio but TWILIO_ACCOUNT_SID/AUTH_TOKEN missing")
+            return "missing_credentials", None
         url = (
             f"https://api.twilio.com/2010-04-01/Accounts/"
             f"{settings.twilio_account_sid}/Messages.json"
         )
-        wa_to = to_number if to_number.startswith("whatsapp:") else f"whatsapp:{to_number}"
+        cleaned = to_number.removeprefix("whatsapp:").replace(" ", "").replace("-", "")
+        if len(cleaned) == 10 and cleaned.isdigit():
+            cleaned = f"+91{cleaned}"
+        elif not cleaned.startswith("+"):
+            cleaned = f"+{cleaned}"
+        wa_to = f"whatsapp:{cleaned}"
         async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.post(
                 url,

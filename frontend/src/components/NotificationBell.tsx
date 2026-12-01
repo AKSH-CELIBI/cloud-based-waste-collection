@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, MessageCircle, Smartphone } from "lucide-react";
+import { Bell, CheckCheck, Smartphone } from "lucide-react";
 import { apiFetch } from "../api/client";
 import type { NotificationItem } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -28,7 +28,8 @@ export function NotificationBell() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
-  const unreadCount = items.filter((n) => n.channel === "in_app" && !n.is_read).length;
+  const inAppItems = items.filter((n) => n.channel === "in_app");
+  const unreadCount = inAppItems.filter((n) => !n.is_read).length;
 
   return (
     <div className="relative">
@@ -53,7 +54,7 @@ export function NotificationBell() {
         <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-white border border-slate-200 shadow-xl z-50 overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-800">
-              Alerts (In-App & WhatsApp)
+              Alerts (In-App)
             </span>
             <button
               type="button"
@@ -66,10 +67,10 @@ export function NotificationBell() {
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-            {items.length === 0 ? (
+            {inAppItems.length === 0 ? (
               <p className="p-4 text-xs text-slate-500 text-center">No notifications yet.</p>
             ) : (
-              items.map((n) => (
+              inAppItems.map((n) => (
                 <div
                   key={n.id}
                   onClick={() => {
@@ -81,19 +82,9 @@ export function NotificationBell() {
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className="font-semibold text-slate-800">{n.title}</span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                        n.channel === "whatsapp"
-                          ? "bg-green-100 text-green-800"
-                          : "bg-sky-100 text-sky-800"
-                      }`}
-                    >
-                      {n.channel === "whatsapp" ? (
-                        <MessageCircle className="h-2.5 w-2.5" />
-                      ) : (
-                        <Smartphone className="h-2.5 w-2.5" />
-                      )}
-                      {n.channel === "whatsapp" ? `WhatsApp (${n.delivery_status})` : "In-App"}
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-sky-100 text-sky-800">
+                      <Smartphone className="h-2.5 w-2.5" />
+                      In-App
                     </span>
                   </div>
                   <p className="text-slate-600">{n.body}</p>

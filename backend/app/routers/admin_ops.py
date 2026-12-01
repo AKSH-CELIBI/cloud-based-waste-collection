@@ -131,10 +131,16 @@ async def presign_upload(
 ) -> dict[str, str]:
     settings = get_settings()
     key = f"uploads/{user.id}/{uuid.uuid4()}-{body.filename}"
+    if settings.cloud_mode == "self_hosted" and not settings.s3_endpoint_url:
+        base = settings.public_base_url.rstrip("/")
+        return {"url": f"{base}/api/v1/uploads/local/{key}", "key": key, "method": "PUT"}
     if settings.app_env == "local" or not settings.s3_bucket_name:
         return {"url": f"https://mock-s3.local/{key}", "key": key}
 
-    s3 = boto3.client("s3", region_name=settings.aws_region)
+    s3_kwargs: dict[str, str] = {"region_name": settings.aws_region}
+    if settings.s3_endpoint_url:
+        s3_kwargs["endpoint_url"] = settings.s3_endpoint_url
+    s3 = boto3.client("s3", **s3_kwargs)
     url = s3.generate_presigned_url(
         "put_object",
         Params={

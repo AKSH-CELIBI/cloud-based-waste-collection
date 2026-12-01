@@ -1,22 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Recycle, ShieldCheck, Truck, UserPlus } from "lucide-react";
+import { Recycle, Truck, UserPlus } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-
-const DEMO_ACCOUNTS = [
-  { label: "Flat B-402 (Generator)", email: "flat.b402@greenwoods.in" },
-  { label: "Flat A-101 (Generator)", email: "flat.a101@greenwoods.in" },
-  { label: "Dadar Hostel (Generator)", email: "warden@dadarhostel.in" },
-  { label: "Green Fleet Manager", email: "fleet1@mumbaiwaste.in" },
-  { label: "Driver 1 (Vikram)", email: "driver1@mumbaiwaste.in" },
-  { label: "AWS Super Admin", email: "superadmin@mumbaiwaste.in" },
-];
 
 export function LoginPage() {
   const { loginWithEmail, registerAccount } = useAuth();
   const [mode, setMode] = useState<"signin" | "register">("signin");
 
-  const [email, setEmail] = useState("flat.b402@greenwoods.in");
+  const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("+91");
   const [role, setRole] = useState<"generator" | "driver" | "fleet_manager">("generator");
@@ -49,7 +40,6 @@ export function LoginPage() {
           email,
           full_name: fullName,
           phone,
-          whatsapp_number: phone,
           role,
           fleet_id: role === "generator" ? null : fleetId || null,
         });
@@ -139,7 +129,7 @@ export function LoginPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Phone / WhatsApp
+                    Phone Number
                   </label>
                   <input
                     type="tel"
@@ -203,27 +193,6 @@ export function LoginPage() {
                 : "Create Account & Continue"}
           </button>
         </form>
-
-        {mode === "signin" && (
-          <div className="border-t border-slate-100 pt-4">
-            <p className="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-              Quick Mumbai Demo Accounts
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => setEmail(acc.email)}
-                  className="text-left rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 px-2.5 py-1.5 text-xs text-slate-700 transition"
-                >
-                  <span className="font-medium block truncate">{acc.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400">
           <Truck className="h-3.5 w-3.5" />

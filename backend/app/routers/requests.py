@@ -1,9 +1,7 @@
-import json
 import sys
 import uuid
 from pathlib import Path
 
-import boto3
 from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,20 +13,10 @@ from app.db.session import get_db
 from app.models.enums import RequestStatus, UserRole
 from app.models.tables import PickupRequest, PickupSite, RequestEvent, User
 from app.schemas.requests import RequestCreate, RequestOut, RequestRate
+from app.services.cloud_queue import enqueue_pickup_request
 from app.services.transition import transition_request
 
 router = APIRouter(prefix="/requests", tags=["requests"])
-
-
-def _enqueue_request(request_id: uuid.UUID) -> None:
-    settings = get_settings()
-    if not settings.sqs_queue_url:
-        return
-    sqs = boto3.client("sqs", region_name=settings.aws_region)
-    sqs.send_message(
-        QueueUrl=settings.sqs_queue_url,
-        MessageBody=json.dumps({"request_id": str(request_id)}),
-    )
 
 
 @router.post("", response_model=RequestOut, status_code=status.HTTP_202_ACCEPTED)
@@ -85,9 +73,7 @@ async def create_request(
     await db.refresh(req)
 
     settings = get_settings()
-    if settings.sqs_queue_url:
-        _enqueue_request(req.id)
-    elif settings.app_env == "local":
+    if not enqueue_pickup_request(req.id) and settings.app_env == "local":
         # Local dev without SQS: process immediately so Fleet & Notifications see it
         lambdas_dir = Path(__file__).resolve().parents[3] / "lambdas"
         if str(lambdas_dir) not in sys.path:

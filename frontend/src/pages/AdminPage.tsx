@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Check, Shield, Users } from "lucide-react";
+import { Ban, BarChart3, Check, CheckCircle2, ClipboardList, Shield, Users } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api/client";
 import type { User, UserRole, ZoneItem } from "../api/types";
@@ -17,9 +18,22 @@ interface AnalyticsData {
   collected_kg_by_category: { category: string; total_kg: string }[];
 }
 
+interface AdminUserRequestRow {
+  id: string;
+  category: string;
+  est_weight_kg: string;
+  status: string;
+  window_start: string;
+  window_end: string;
+  site_name: string;
+  address: string;
+  created_at: string;
+}
+
 export function AdminPage() {
   const { user: currentUser, token } = useAuth();
   const qc = useQueryClient();
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
   const { data: users = [] } = useQuery({
     queryKey: ["admin-users"],
@@ -55,6 +69,30 @@ export function AdminPage() {
         token
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin-users"] }),
+  });
+
+  const toggleUserStatus = useMutation({
+    mutationFn: ({ userId, status }: { userId: string; status: "active" | "suspended" }) =>
+      apiFetch<User>(
+        `/api/v1/admin/users/${userId}/status`,
+        { method: "POST", body: JSON.stringify({ status }) },
+        token
+      ),
+    onSuccess: (updated) => {
+      if (selectedUser?.id === updated.id) setSelectedUser(updated);
+      void qc.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+  });
+
+  const { data: selectedUserRequests = [], isFetching: loadingUserReqs } = useQuery({
+    queryKey: ["admin-user-requests", selectedUser?.id],
+    queryFn: () =>
+      apiFetch<AdminUserRequestRow[]>(
+        `/api/v1/admin/users/${selectedUser!.id}/requests`,
+        {},
+        token
+      ),
+    enabled: Boolean(token && selectedUser),
   });
 
   const chartData = (analytics?.collected_kg_by_category ?? []).map((item) => ({
@@ -125,41 +163,136 @@ export function AdminPage() {
           </ul>
         </section>
 
-        {/* Users & Role Grants */}
+        {/* Users, Freeze/Block & Role Grants */}
         <section className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
           <h2 className="text-base font-semibold flex items-center gap-2">
             <Users className="h-4 w-4 text-emerald-600" />
-            Platform Users &amp; Roles
+            Platform Users, Dispatchers &amp; Access Control
           </h2>
           <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 text-xs">
-            {users.map((u) => (
-              <div key={u.id} className="py-2 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-medium truncate">{u.full_name}</p>
-                  <p className="text-slate-500 truncate">{u.email}</p>
+            {users.map((u) => {
+              const isSuspended = u.status === "suspended";
+              return (
+                <div key={u.id} className="py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-medium truncate">{u.full_name}</p>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                          isSuspended
+                            ? "bg-red-100 text-red-700"
+                            : "bg-emerald-100 text-emerald-700"
+                        }`}
+                      >
+                        {u.status}
+                      </span>
+                    </div>
+                    <p className="text-slate-500 truncate">{u.email}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUser(u)}
+                      className="rounded border border-slate-200 hover:bg-slate-50 px-2 py-1 text-[11px] font-medium flex items-center gap-1"
+                      title="View security details & previous requests"
+                    >
+                      <ClipboardList className="h-3 w-3" /> History
+                    </button>
+                    {u.id !== currentUser?.id && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleUserStatus.mutate({
+                            userId: u.id,
+                            status: isSuspended ? "active" : "suspended",
+                          })
+                        }
+                        className={`rounded px-2 py-1 text-[11px] font-medium flex items-center gap-1 ${
+                          isSuspended
+                            ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                            : "bg-red-50 text-red-700 border border-red-200 hover:bg-red-100"
+                        }`}
+                      >
+                        {isSuspended ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" /> Unfreeze
+                          </>
+                        ) : (
+                          <>
+                            <Ban className="h-3 w-3" /> Freeze
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {currentUser?.role === "super_admin" && u.id !== currentUser.id ? (
+                      <select
+                        value={u.role}
+                        onChange={(e) =>
+                          grantRole.mutate({ userId: u.id, role: e.target.value as UserRole })
+                        }
+                        className="rounded border border-slate-300 px-2 py-1"
+                      >
+                        <option value="generator">generator</option>
+                        <option value="admin">admin</option>
+                        <option value="super_admin">super_admin</option>
+                      </select>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium">
+                        {u.role}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                {currentUser?.role === "super_admin" && u.id !== currentUser.id ? (
-                  <select
-                    value={u.role}
-                    onChange={(e) =>
-                      grantRole.mutate({ userId: u.id, role: e.target.value as UserRole })
-                    }
-                    className="rounded border border-slate-300 px-2 py-1"
-                  >
-                    <option value="generator">generator</option>
-                    <option value="admin">admin</option>
-                    <option value="super_admin">super_admin</option>
-                  </select>
-                ) : (
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium">
-                    {u.role}
-                  </span>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>
+
+      {/* Selected User Security Details & Previous Requests */}
+      {selectedUser && (
+        <section className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold">
+                Security &amp; Request History — {selectedUser.full_name}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Email: {selectedUser.email} · Phone: {selectedUser.phone ?? "—"} · Role:{" "}
+                {selectedUser.role} · Status: {selectedUser.status}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedUser(null)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50"
+            >
+              Close
+            </button>
+          </div>
+          {loadingUserReqs ? (
+            <p className="text-xs text-slate-500">Loading requests...</p>
+          ) : selectedUserRequests.length === 0 ? (
+            <p className="text-xs text-slate-500">No pickup requests found for this user.</p>
+          ) : (
+            <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 text-xs">
+              {selectedUserRequests.map((req) => (
+                <div key={req.id} className="py-2 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium truncate">
+                      {req.site_name} · {req.category.toUpperCase()} ({req.est_weight_kg} kg)
+                    </p>
+                    <p className="text-slate-500 truncate">{req.address}</p>
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium shrink-0">
+                    {req.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

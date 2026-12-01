@@ -13,7 +13,7 @@ describe("NotificationBell", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows unread badge for in_app and displays WhatsApp status in drawer", async () => {
+  it("shows unread badge for in_app and displays in-app alerts in drawer", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       status: 200,
@@ -55,6 +55,7 @@ describe("NotificationBell", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(screen.getByText(/WhatsApp \(mock_sent\)/)).toBeInTheDocument();
+    expect(screen.getByText("Pickup Request Queued")).toBeInTheDocument();
+    expect(screen.queryByText(/WhatsApp/i)).not.toBeInTheDocument();
   });
 });

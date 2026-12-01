@@ -11,10 +11,13 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "local"
+    cloud_mode: str = "self_hosted"  # "self_hosted" (Laptop 3 cloud) or "aws"
     app_name: str = "Mumbai Cloud Waste Management"
     timezone: str = "Asia/Kolkata"
     aws_region: str = "ap-south-1"
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    public_base_url: str = "http://localhost:8000"
+    local_uploads_dir: str = "./uploads"
 
     shift_start_hour: int = 6
     shift_end_hour: int = 12
@@ -32,13 +35,23 @@ class Settings(BaseSettings):
     super_admin_email: str = "superadmin@mumbaiwaste.in"
 
     sqs_queue_url: str = ""
+    sqs_endpoint_url: str = ""
     s3_bucket_name: str = "waste-cloud-mumbai-dev"
+    s3_endpoint_url: str = ""
     dynamodb_positions_table: str = "vehicle_positions"
     dynamodb_ws_table: str = "ws_connections"
     dynamodb_matrix_table: str = "matrix_cache"
     ws_callback_endpoint: str = ""
 
     google_maps_server_key: str = ""
+
+    # Gmail / SMTP Email Notifications
+    email_enabled: bool = True
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    email_from: str = ""
 
     whatsapp_provider: str = "mock"  # "mock", "meta", or "twilio"
     whatsapp_access_token: str = ""

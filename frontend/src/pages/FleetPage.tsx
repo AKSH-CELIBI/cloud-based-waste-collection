@@ -122,7 +122,7 @@ export function FleetPage() {
       apiFetch(`/api/v1/routes/${routeId}/confirm`, { method: "POST" }, token),
     onSuccess: () => {
       setErrorMsg(null);
-      setStatusMsg("Route confirmed & flats notified (In-App + WhatsApp)!");
+      setStatusMsg("Route confirmed & residents notified (In-App + Email)!");
       void qc.invalidateQueries({ queryKey: ["fleet-routes", serviceDate] });
       void qc.invalidateQueries({ queryKey: ["fleet-requests", serviceDate] });
     },

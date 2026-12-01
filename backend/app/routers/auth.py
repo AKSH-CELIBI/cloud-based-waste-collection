@@ -1,7 +1,8 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import desc, select
+from pydantic import BaseModel
+from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -188,3 +189,62 @@ async def list_audit_logs(
         select(AuditLog).order_by(desc(AuditLog.created_at)).offset((page - 1) * size).limit(size)
     )
     return [AuditLogOut.model_validate(a) for a in res.scalars().all()]
+
+
+class UserStatusUpdate(BaseModel):
+    status: AccountStatus
+
+
+@router.post("/admin/users/{user_id}/status", response_model=UserOut)
+async def update_user_status(
+    user_id: uuid.UUID,
+    body: UserStatusUpdate,
+    actor: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    """Freeze/block (suspended) or activate any user or dispatcher."""
+    if user_id == actor.id:
+        raise AppError("BAD_REQUEST", "Cannot change your own account status", 400)
+
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise AppError("NOT_FOUND", "Target user not found", 404)
+
+    if target.role == UserRole.SUPER_ADMIN and actor.role != UserRole.SUPER_ADMIN:
+        raise AppError("FORBIDDEN", "Only super_admin can modify a super_admin", 403)
+
+    old_status = target.status.value
+    target.status = body.status
+    await record_audit(
+        db=db,
+        actor_id=actor.id,
+        action="user.status_update",
+        target_id=target.id,
+        details={"from_status": old_status, "to_status": body.status.value},
+    )
+    await db.commit()
+    await db.refresh(target)
+    return UserOut.model_validate(target)
+
+
+@router.get("/admin/users/{user_id}/requests")
+async def list_user_requests_for_admin(
+    user_id: uuid.UUID,
+    _admin: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    """List all previous pickup requests for a specific user (Cloud Admin monitoring)."""
+    res = await db.execute(
+        text("""
+        SELECT r.id, r.category::text AS category, r.est_weight_kg, r.status::text AS status,
+               r.window_start, r.window_end, r.notes, r.created_at,
+               s.name AS site_name, s.address
+        FROM pickup_requests r
+        JOIN pickup_sites s ON s.id = r.site_id
+        WHERE r.requested_by = :user_id
+        ORDER BY r.created_at DESC
+        LIMIT 100
+        """),
+        {"user_id": user_id},
+    )
+    return [dict(row) for row in res.mappings().all()]

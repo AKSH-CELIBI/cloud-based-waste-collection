@@ -16,6 +16,7 @@ from app.core.security import require_roles
 from app.db.session import get_db
 from app.models.enums import RequestStatus, RouteStatus, UserRole, VehicleStatus
 from app.models.tables import Route, RouteStop, User, Vehicle
+from app.services.email import send_request_summary_email
 from app.services.notifications import notify_user
 from app.services.transition import transition_request
 
@@ -357,7 +358,13 @@ async def confirm_route(
     )
     route.status = RouteStatus.CONFIRMED
 
-    # Notify each flat/generator: In-App first, then WhatsApp
+    # Notify each flat/generator: In-App first, then WhatsApp, then Gmail summary
+    driver_user = (
+        await db.execute(select(User).where(User.id == route.driver_id))
+    ).scalar_one_or_none()
+    driver_name = driver_user.full_name if driver_user else "Assigned Driver"
+
+    email_jobs: list[dict[str, object]] = []
     for row in locked:
         u = (await db.execute(select(User).where(User.id == row["requested_by"]))).scalar_one()
         await notify_user(
@@ -368,8 +375,39 @@ async def confirm_route(
             body=f"Vehicle {vehicle.registration_no} is assigned for your 06:00-12:00 pickup.",
             whatsapp_number=u.whatsapp_number or u.phone,
         )
+        req_info = (
+            await db.execute(
+                text("""
+                SELECT r.category::text AS category, r.est_weight_kg,
+                       r.window_start, r.window_end,
+                       s.name AS site_name, s.address
+                FROM pickup_requests r
+                JOIN pickup_sites s ON s.id = r.site_id
+                WHERE r.id = :req_id
+                """),
+                {"req_id": row["id"]},
+            )
+        ).mappings().first()
+        if req_info is not None:
+            email_jobs.append(
+                {
+                    "to_email": u.email,
+                    "full_name": u.full_name,
+                    "request_id": str(row["id"]),
+                    "status_label": f"APPROVED & ASSIGNED ({vehicle.registration_no})",
+                    "site_name": req_info["site_name"],
+                    "address": req_info["address"],
+                    "category": req_info["category"],
+                    "est_weight_kg": str(req_info["est_weight_kg"]),
+                    "window_start": req_info["window_start"],
+                    "window_end": req_info["window_end"],
+                    "notes": f"Truck {vehicle.registration_no} | Driver: {driver_name}",
+                }
+            )
 
     await db.commit()
+    for job in email_jobs:
+        await send_request_summary_email(**job)  # type: ignore[arg-type]
     await db.refresh(route)
     return RouteOut.model_validate(route)
 

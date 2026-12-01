@@ -9,3 +9,6 @@ __pycache__/
 .DS_Store
 node_modules/
 dist/
+uploads/
+backend/uploads/
+*.zip

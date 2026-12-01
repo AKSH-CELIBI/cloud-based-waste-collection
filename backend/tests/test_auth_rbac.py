@@ -40,3 +40,42 @@ async def test_super_admin_and_rbac(client: AsyncClient) -> None:
     )
     assert r_audit.status_code == 200
     assert any(a["action"] == "role.grant" for a in r_audit.json())
+
+
+async def test_register_account_and_prevent_admin_escalation(client: AsyncClient) -> None:
+    # Self-register as admin must fail
+    r_esc = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "hacker@mumbai.in",
+            "full_name": "Bad Actor",
+            "role": "super_admin",
+        },
+    )
+    assert r_esc.status_code == 403
+
+    # Self-register as generator succeeds and returns Bearer JWT
+    r_ok = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "new.flat501@greenwoods.in",
+            "full_name": "Priya Nair (Flat C-501)",
+            "phone": "+919820099999",
+            "role": "generator",
+        },
+    )
+    assert r_ok.status_code == 201, r_ok.text
+    data = r_ok.json()
+    assert data["user"]["role"] == "generator"
+    assert data["access_token"]
+
+    # Duplicate email -> 409 Conflict
+    r_dup = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "new.flat501@greenwoods.in",
+            "full_name": "Priya Nair",
+            "role": "generator",
+        },
+    )
+    assert r_dup.status_code == 409

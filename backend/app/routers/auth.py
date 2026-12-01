@@ -8,12 +8,13 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.security import create_local_jwt, get_current_user, require_roles, sync_cognito_group
 from app.db.session import get_db
-from app.models.enums import UserRole
-from app.models.tables import AuditLog, User
+from app.models.enums import AccountStatus, UserRole
+from app.models.tables import AuditLog, Fleet, User
 from app.schemas.auth import (
     AuditLogOut,
     DevTokenRequest,
     DevTokenResponse,
+    RegisterRequest,
     RoleGrantRequest,
     UserOut,
     UserUpdate,
@@ -38,6 +39,63 @@ async def issue_dev_token(
     user = res.scalar_one_or_none()
     if user is None:
         raise AppError("NOT_FOUND", "User not found", status_code=404)
+
+    token = create_local_jwt(sub=user.cognito_sub, role=user.role.value, email=user.email)
+    return DevTokenResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.get("/auth/fleets")
+async def list_public_fleets(db: AsyncSession = Depends(get_db)) -> list[dict[str, str]]:
+    res = await db.execute(select(Fleet).where(Fleet.status == AccountStatus.ACTIVE))
+    return [{"id": str(f.id), "name": f.name} for f in res.scalars().all()]
+
+
+@router.post("/auth/register", response_model=DevTokenResponse, status_code=201)
+async def register_account(
+    body: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+) -> DevTokenResponse:
+    if body.role in (UserRole.SUPER_ADMIN, UserRole.ADMIN):
+        raise AppError(
+            "FORBIDDEN",
+            "Cannot self-register as admin or super_admin",
+            status_code=403,
+        )
+
+    existing = await db.execute(select(User).where(User.email.ilike(body.email)))
+    if existing.scalar_one_or_none() is not None:
+        raise AppError("CONFLICT", "An account with this email already exists", status_code=409)
+
+    if body.role in (UserRole.FLEET_MANAGER, UserRole.DRIVER) and body.fleet_id is None:
+        raise AppError(
+            "BAD_REQUEST",
+            "Please select a fleet for driver or fleet_manager accounts",
+            status_code=400,
+        )
+
+    fleet_id = body.fleet_id if body.role in (UserRole.FLEET_MANAGER, UserRole.DRIVER) else None
+    sub = f"local-{uuid.uuid4()}"
+    user = User(
+        cognito_sub=sub,
+        email=str(body.email).lower(),
+        full_name=body.full_name.strip(),
+        phone=body.phone,
+        whatsapp_number=body.whatsapp_number or body.phone,
+        role=body.role,
+        status=AccountStatus.ACTIVE,
+        fleet_id=fleet_id,
+    )
+    db.add(user)
+    await db.flush()
+    await record_audit(
+        db=db,
+        actor_id=user.id,
+        action="user.register",
+        target_id=user.id,
+        details={"role": user.role.value, "email": user.email},
+    )
+    await db.commit()
+    await db.refresh(user)
 
     token = create_local_jwt(sub=user.cognito_sub, role=user.role.value, email=user.email)
     return DevTokenResponse(access_token=token, user=UserOut.model_validate(user))

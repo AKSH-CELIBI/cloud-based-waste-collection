@@ -2,10 +2,20 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { apiFetch } from "../api/client";
 import type { User } from "../api/types";
 
+export interface RegisterInput {
+  email: string;
+  full_name: string;
+  phone?: string;
+  whatsapp_number?: string;
+  role: "generator" | "driver" | "fleet_manager";
+  fleet_id?: string | null;
+}
+
 interface AuthContextValue {
   user: User | null;
   token: string | null;
   loginWithEmail: (email: string) => Promise<User>;
+  registerAccount: (input: RegisterInput) => Promise<User>;
   logout: () => void;
 }
 
@@ -35,13 +45,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   }
 
+  async function registerAccount(input: RegisterInput): Promise<User> {
+    const data = await apiFetch<{ access_token: string; user: User }>(
+      "/api/v1/auth/register",
+      { method: "POST", body: JSON.stringify(input) }
+    );
+    const next = { user: data.user, token: data.access_token };
+    setAuthState(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    return data.user;
+  }
+
   function logout() {
     setAuthState({ user: null, token: null });
     localStorage.removeItem(STORAGE_KEY);
   }
 
   return (
-    <AuthContext.Provider value={{ ...authState, loginWithEmail, logout }}>
+    <AuthContext.Provider value={{ ...authState, loginWithEmail, registerAccount, logout }}>
       {children}
     </AuthContext.Provider>
   );

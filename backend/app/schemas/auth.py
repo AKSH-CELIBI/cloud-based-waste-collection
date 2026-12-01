@@ -30,6 +30,15 @@ class DevTokenRequest(BaseModel):
     email: EmailStr
 
 
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    full_name: str
+    phone: str | None = None
+    whatsapp_number: str | None = None
+    role: UserRole = UserRole.GENERATOR
+    fleet_id: uuid.UUID | None = None
+
+
 class DevTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
